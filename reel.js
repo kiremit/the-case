@@ -33,7 +33,7 @@ const reel = (() => {
     const B = ['#1d1245', '#27174f', '#3d1f66', '#5c2a70', '#8a3568', '#c24a63', '#ee6f5b', '#ff9a5c'], e = [0, 58, 84, 106, 124, 140, 154, 166]; B.forEach((c, i) => { q.fillStyle = c; q.fillRect(0, e[i], 135, 240); if (i) { q.fillStyle = c; for (let x = 0; x < 135; x += 2) { q.fillRect(x, e[i] - 1, 1, 1); q.fillRect(x + 1, e[i] - 3, 1, 1); } } });
     q.fillStyle = '#fff'; for (let i = 0; i < 40; i++) if ((i * 7 + Math.floor(t * 3)) % 9) q.fillRect(i * 53 % 135, i * 31 % 96, 1, 1); q.fillStyle = '#ffd977'; for (let y = -24; y < 1; y++) { const w = Math.round(Math.sqrt(576 - y * y)); q.fillRect(67 - w, 178 + y, w * 2, 1); }
     q.fillStyle = '#4a2a6b'; for (let x = 0; x < 135; x++) { const h = 12 + Math.round(6 * Math.sin(x * .07) + 4 * Math.sin(x * .19 + 2)); q.fillRect(x, floor - h, 1, h); } q.fillStyle = '#f4f0ff'; q.fillRect(0, floor, 135, 240); q.fillStyle = '#c9c4ec'; for (let i = 0; i < 60; i++) q.fillRect(i * 37 % 135, floor + 3 + i * 13 % 40, 3, 1);
-    if (SEASON) { drawFir(q, 113, floor + 2, 0, Math.floor(t * 12)); drawGift(q, 90, floor + 3, 1); } else drawOak(q, 115, floor + 2, 0); drawBot(q, 66, floor + 3, 1, { step: t < 5 ? Math.floor(t * 5) % 2 : 0, hat: SEASON });
+    if (SEASON) { drawFir(q, 113, floor + 2, 0, Math.floor(t * 12)); drawGift(q, 90, floor + 3, 1); } else drawOak(q, 115, floor + 2, 0); drawVin(q, 62, floor + 3, 1, { step: t < 5 ? Math.floor(t * 5) % 2 : 0, hat: SEASON });
     q.fillStyle = '#fff'; if (SEASON) for (let i = 0; i < 46; i++) q.fillRect((i * 29 + Math.sin(t + i) * 3 + 135) % 135, (i * 47 + t * (9 + i % 7)) % floor, 1, 1); }); }
 
   /* ---------- the pages ---------- */

@@ -10,13 +10,13 @@ const extras = {
     if (!cards.length && !mem.get('hist', []).length) return; const h = mem.get('hist', []), t = today(), p = { d: t, v: Math.round(v * 100) / 100, n }, l = h[h.length - 1];
     if (l?.d === t) { if (l.v === p.v && l.n === n) return; h[h.length - 1] = p; } else h.push(p); mem.set('hist', h.slice(-1500));
   },
-  save: () => ({ hist: mem.get('hist', []), pal: mem.get('pal', null), title: savedTitle(), troph: mem.get('troph', {}), flags: mem.get('flags', {}), games: { best: mem.get('best', 0), duel: mem.get('duel', 0), pairs: mem.get('pairs', {}) } }),
+  save: () => ({ hist: mem.get('hist', []), pal: mem.get('pal', null), title: savedTitle(), troph: mem.get('troph', {}), flags: mem.get('flags', {}), games: { best: mem.get('best', 0), hop: mem.get('hop', 0), fight: mem.get('fight', 0), duel: mem.get('duel', 0), pairs: mem.get('pairs', {}) } }),
   load(m) {
     if (!m || typeof m !== 'object') return;
     if (Array.isArray(m.hist)) { const M = new Map([...m.hist, ...mem.get('hist', [])].filter(p => p && /^\d{4}-\d\d-\d\d$/.test(p.d) && Number.isFinite(p.v)).map(p => [p.d, { d: p.d, v: p.v, n: +p.n || 0 }])); mem.set('hist', [...M.values()].sort((a, b) => a.d < b.d ? -1 : 1)); }
     if (m.pal?.name && !mem.get('pal', {}).name) mem.set('pal', { ...mem.get('pal', {}), name: String(m.pal.name).slice(0, 16) });
     for (const k of ['troph', 'flags']) if (m[k] && typeof m[k] === 'object') mem.set(k, { ...Object.fromEntries(Object.entries(m[k]).filter(([a, b]) => /^[a-z]{1,12}$/.test(a) && (Number.isFinite(b) || /^\d{4}-\d\d-\d\d$/.test(b))).slice(0, 60)), ...mem.get(k, {}) });
-    if (m.games && typeof m.games === 'object') { for (const k of ['best', 'duel']) if (Number.isFinite(m.games[k])) mem.set(k, Math.max(mem.get(k, 0), m.games[k])); const a = mem.get('pairs', {}), b = m.games.pairs || {}; for (const k of [6, 8, 10]) if (Number.isFinite(b[k]) && b[k] > 0) a[k] = Math.min(a[k] || 1e9, b[k]); mem.set('pairs', a); }
+    if (m.games && typeof m.games === 'object') { for (const k of ['best', 'duel', 'hop', 'fight']) if (Number.isFinite(m.games[k])) mem.set(k, Math.max(mem.get(k, 0), m.games[k])); const a = mem.get('pairs', {}), b = m.games.pairs || {}; for (const k of [6, 8, 10]) if (Number.isFinite(b[k]) && b[k] > 0) a[k] = Math.min(a[k] || 1e9, b[k]); mem.set('pairs', a); }
     if (typeof m.title === 'string' && m.title) { try { localStorage.title = m.title.slice(0, 24); } catch {} setTitle(savedTitle()); }
   }
 };
@@ -46,8 +46,8 @@ const pal = (() => {
     if (!live || !cards.length && !now()) { box = null; return; } const s = now(), z = .74, w = shape(s, {}, z).W; let y = o.floor + 1, h = 15;
     if (!s) { x = 6; const wob = o.f % 40 < 8 ? (o.f % 2 ? 1 : -1) : 0; paint(g, x + wob, y, 0, 1); }
     else {
-      const goal = Math.max(-2, Math.min(o.W - 40 - w, o.bx + (o.dir > 0 ? -w - 1 : 13))), dx = goal - x, go = Math.abs(dx) > 1.5; if (go) x += Math.max(-1.6, Math.min(1.6, dx)); if (hop) hop--; y -= hop ? Math.round(Math.sin(hop / 7 * Math.PI) * 8) : 0;
-      h = paint(g, x, y, s, go ? Math.sign(dx) : o.dir, { z, eye: (o.f + 17) % 41 < 2 ? 'shut' : hop ? 'happy' : 'cool', step: go ? 1 + (o.step >> 1) % 2 : 0, sway: (o.f >> 2) % 3 - 1 }).H;
+      const goal = Math.max(-2, Math.min(o.W - 40 - w, o.bx + (o.dir > 0 ? -w - 1 : 16))), dx = goal - x, go = Math.abs(dx) > 1.5; if (go) x += Math.max(-1.6, Math.min(1.6, dx)); if (hop) hop--; if (o.party) y -= Math.round(Math.abs(Math.cos(o.f * .55)) * 9); y -= hop ? Math.round(Math.sin(hop / 7 * Math.PI) * 8) : 0;
+      h = paint(g, x, y, s, go ? Math.sign(dx) : o.dir, { z, eye: (o.f + 17) % 41 < 2 ? 'shut' : hop || o.party ? 'happy' : 'cool', mouth: o.party && o.f % 8 < 4 ? .8 : 0, step: o.party ? 1 + (o.f >> 1) % 2 : go ? 1 + (o.step >> 1) % 2 : 0, sway: (o.f >> 2) % 3 - 1 }).H;
       if (s === 4 && o.f % 3 === 0) { g.fillStyle = '#fff3a8'; g.fillRect(Math.round(x + (o.f * 7) % w), Math.round(y - h + (o.f * 5) % h), 1, 1); }
     }
     if (heart) { heart--; const hx = Math.round(x + w / 2 - 2), hy = Math.round(y - h - 8 + heart * .4); g.fillStyle = '#ff5d6c'; for (const [a, b, c] of [[0, 0, 2], [3, 0, 2], [0, 1, 5], [1, 2, 3], [2, 3, 1]]) g.fillRect(hx + a, hy + b, c, 1); }
@@ -206,7 +206,7 @@ function feast(c, eatenUp) {
       { x: .3, y: .36, r: 0, hop: 1, lens: 1 }, { x: .72, y: .4, r: 0, lens: 1, slow: 1 }, { stay: 2600, act: 'peer', say: T.see, lens: 1 }, { x: .5, y: .62, r: 0, lens: 1, slow: 1 }, { x: .33, y: .985, r: 0, lens: 1, slow: 1 }, { stay: 2600, act: 'peer', say: T.no, lens: 1 }, { x: .72, y: .8, r: 0, hop: .5 },
       { home: 1 }, { stay: 3000, act: T.rich ? 'rich2' : 'nod', say: T.end }, { stay: 3500, act: 'sit' }];
   }
-  const lens = m => { let q = m.querySelector('.lens'); if (!q) { q = document.createElement('i'); q.className = 'lens'; q.innerHTML = '<u></u>'; m.append(q); } return q; };
+  const lens = m => { let q = m.querySelector('.lens'); if (!q) { q = document.createElement('i'); q.className = 'lens'; q.innerHTML = '<u><img alt=""></u>'; m.append(q); } return q; };
   function roam(t) {
     if (!play || still.matches || !pal.now() || D || !R) return; const m = play.m, k = m.querySelector('canvas'), b = m.querySelector('b'), pg = m.closest('.pg');
     if (!R.on) { if (t < R.at || !who || pg?.scrollTop > 60) return; const l = pg.querySelector('.live'), q = l.getBoundingClientRect(), a = m.getBoundingClientRect(); R = { on: 1, last: t, i: -1, L: route(who), B: { x: q.left - a.left - 76, y: q.top - a.top - 106, w: l.offsetWidth, h: l.offsetHeight, left: a.left, pw: pg.clientWidth }, p: { x: 0, y: 0, r: 0, z: 1, d: 1 } }; m.classList.remove('on'); }
@@ -221,7 +221,7 @@ function feast(c, eatenUp) {
     const bw = b.offsetWidth, mid = Math.max(bw / 2 + 12, Math.min(B.pw - bw / 2 - 12, B.left + 76 + p.x)); b.style.translate = `${(mid + bw / 2 - B.left - 146).toFixed(0)}px ${(p.y + 86 - H * 2 * p.z).toFixed(0)}px`; b.style.setProperty('--tail', Math.max(8, Math.min(bw - 20, mid + bw / 2 - (B.left + 76 + p.x) - 4)).toFixed(0) + 'px');
     /* the glass shows the real photo, bigger */
     const q = lens(m), on = s?.lens && who.photo && Math.abs(goal % 360) < 1; q.classList.toggle('on', !!on);
-    if (on) { const gx = p.x + 76 - p.d * 50, gy = p.y + 106 - H * .9 * p.z, cx = gx - 76 - B.x, cy = gy - 106 - B.y, Z = 2.1; q.style.transform = `translate(${(gx - 34).toFixed(1)}px,${(gy - 34).toFixed(1)}px)`; q.classList.toggle('flip', p.d < 0); const u = q.firstChild; if (q.dataset.id !== who.id) { q.dataset.id = who.id; u.style.backgroundImage = `url(${pic(who, 1)})`; } u.style.backgroundSize = `${B.w * Z}px ${B.h * Z}px`; u.style.backgroundPosition = `${(29 - cx * Z).toFixed(1)}px ${(29 - cy * Z).toFixed(1)}px`; }
+    if (on) { const gx = p.x + 76 - p.d * 50, gy = p.y + 106 - H * .9 * p.z, cx = gx - 76 - B.x, cy = gy - 106 - B.y, Z = 2.1; q.style.transform = `translate(${(gx - 34).toFixed(1)}px,${(gy - 34).toFixed(1)}px)`; q.classList.toggle('flip', p.d < 0); const u = q.querySelector('img'); if (q.dataset.id !== who.id + B.w) { q.dataset.id = who.id + B.w; u.src = pic(who, 1); u.style.width = B.w * Z + 'px'; u.style.height = B.h * Z + 'px'; } u.style.transform = `translate3d(${(29 - cx * Z).toFixed(1)}px,${(29 - cy * Z).toFixed(1)}px,0)`; }
   }
   const calmDown = m => { m.querySelector('canvas').style.transform = ''; const b = m.querySelector('b'); b.style.translate = ''; b.style.removeProperty('--tail'); m.querySelector('.lens')?.classList.remove('on'); };
   /* ---- pick a card up, swing it, throw it, or drop it on the buddy ---- */
@@ -289,7 +289,7 @@ function unwrap() {
     const o = open ? f - open : 0, lift = open ? Math.min(60, o * 4) : 0; if (open) { g.fillStyle = '#7a4a9a'; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + f * .02; g.beginPath(); g.moveTo(cx, fl - D); g.lineTo(cx + Math.cos(a) * 260, fl - D + Math.sin(a) * 260); g.lineTo(cx + Math.cos(a + .24) * 260, fl - D + Math.sin(a + .24) * 260); g.fill(); } }
     for (let x = 0; x < W; x++) R('#fff', x, fl + Math.round(Math.sin(x * .12)), 1, H); for (let x = 0; x < W; x += 5) R('#c6d9fb', x, fl + 7 + (x * 7) % 9, 3, 1);
     const sx = still.matches ? 0 : kick ? (kick % 2 ? 2 : -2) : f % 46 < 6 && !open ? (f % 2 ? 1 : -1) : 0, x0 = cx - B / 2 + sx, y0 = fl - D + 3;
-    if (open) { /* robot jumps out with a card */ const up = Math.min(1, o / 10), hop = o > 12 && !still.matches ? Math.abs(Math.sin(o * .25)) * 5 : 0; g.save(); const b = canvas(14, 22), q = b.getContext('2d'); drawBot(q, 1, 21, 1, { hat: true, blink: f % 34 < 2 }); g.imageSmoothingEnabled = false; g.drawImage(b, Math.round(cx - 14), Math.round(y0 + 20 - up * 60 - hop), 28, 44); g.restore(); }
+    if (open) { /* mini Vinny jumps out with a card */ const up = Math.min(1, o / 10), hop = o > 12 && !still.matches ? Math.abs(Math.sin(o * .25)) * 5 : 0; g.save(); const b = canvas(17, 30), q = b.getContext('2d'); drawVin(q, 1, 29, 1, { hat: true, blink: f % 34 < 2, happy: true }); g.imageSmoothingEnabled = false; g.drawImage(b, Math.round(cx - 17), Math.round(y0 + 4 - up * 60 - hop), 34, 60); g.restore(); }
     /* the box: brown under the paper, which goes away tap by tap */
     R('#1a1033', x0 - 1, y0 - 1, B + 2, D + 2); R('#c8693a', x0, y0, B, D); R('#a4502c', x0 + B - 8, y0, 8, D); R('#f0a05a', x0, y0, B, 2);
     for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) if (!open && ((i * 7 + j * 11) % 5) >= taps) { R('#e23d5b', x0 + i * 7, y0 + j * 7, 7, Math.min(7, D - j * 7)); R('#ff8197', x0 + i * 7 + 2, y0 + j * 7 + 2, 2, 2); R('#b52a48', x0 + i * 7 + (i === 5 ? 3 : 7), y0 + j * 7, i === 5 ? 4 : 0, Math.min(7, D - j * 7)); }

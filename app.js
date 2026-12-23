@@ -308,7 +308,7 @@ async function startCam() {
   } catch { $('ct').textContent = 'No camera access. Tap the round button to take a photo instead.'; }
 }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('vid').srcObject = null; }
-function closeCam() { camOn = false; stopCam(); $('cam').hidden = true; document.body.style.overflow = ''; draw(); }
+function closeCam() { camOn = false; stopCam(); $('cam').hidden = true; document.body.style.overflow = ''; draw(); trade.back(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopCam(); else if (camOn && $('sheet').hidden) startCam(); });
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -352,7 +352,7 @@ function tint(src) {
 let hits = [], shotUrl = '', relink = null;
 function slip(title, note, q) {
   const u = shotUrl || (relink ? pic(relink) : '');
-  $('slip').innerHTML = `<div class="shot">${u ? `<button class="cd" id="fixc" aria-label="Fix the crop"><img src="${u}" alt=""></button>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p>${shot && scan && u ? '<button class="fix" id="fixt">Fix crop</button>' : ''}</div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink ? '' : '<button class="btn wh" id="plain">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
+  $('slip').innerHTML = `<div class="shot">${u ? `<button class="cd" id="fixc" aria-label="Fix the crop"><img src="${u}" alt=""></button>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p>${shot && scan && u ? '<button class="fix" id="fixt">Fix crop</button>' : ''}</div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink || trade.want ? '' : '<button class="btn wh" id="plain">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
   $('sheet').hidden = false;
   for (const i of ['fixc', 'fixt']) if ($(i)) $(i).onclick = () => { if (shot && scan) cropper(scan.cv, scan.used || scan.quad, async q => { scan.used = scan.quad = q; scan.sure = 1; scan.hand = true; for (const k of Object.keys(scan)) if (/^[fn]\d+$/.test(k)) delete scan[k]; found(scan, true); }); };
   $('sf').onsubmit = e => { e.preventDefault(); $('sq').blur(); lookup($('sq').value); };
@@ -425,6 +425,7 @@ async function choose(h) {
   if (!h) return;
   const me = ++job, d = await once('/cards/' + encodeURIComponent(h.id)).catch(() => null);
   if (me !== job) return;
+  if (trade.want) { if (!d) { tell('No connection', 'Try again in a moment.'); return; } shot = null; trade.take(d, h.img); return; }
   if (relink) {
     const c = relink;
     if (!d) { tell('No connection', 'Try again in a moment.'); return; }
@@ -463,7 +464,7 @@ const fresh = new Set();
 function draw() {
   const q = norm($('q').value), s = $('so').value, cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
   const n = cards.reduce((a, c) => a + c.qty, 0), v = cards.reduce((a, c) => a + c.qty * (price(c) || 0), 0);
-  $('cnt').textContent = `${n.toLocaleString('en-US')} ${n === 1 ? 'card' : 'cards'}`; $('lvl').textContent = Math.floor(n / 10) + 1; $('xp').innerHTML = Array.from({ length: 10 }, (_, i) => `<i${i < n % 10 ? ' class="on"' : ''}></i>`).join(''); $('xp').setAttribute('aria-label', `${10 - n % 10} more cards to the next level`); $('sum').textContent = v ? money(v) : '$0';
+  $('cnt').textContent = `${n.toLocaleString('en-US')} ${n === 1 ? 'card' : 'cards'}`; $('lvl').textContent = Math.floor(n / 10) + 1; $('xp').innerHTML = Array.from({ length: 10 }, (_, i) => `<i${i < n % 10 ? ' class="on"' : ''}></i>`).join(''); $('xp').setAttribute('aria-label', `${10 - n % 10} more cards to the next level`); rollSum(v);
   $('find').hidden = !cards.length && !q; $('trio').hidden = !cards.length;
   list = cards.filter(c => !q || norm(c.name + c.set + c.no).includes(q)).sort({ new: (a, b) => b.added - a.added, val: (a, b) => (price(b) || 0) - (price(a) || 0), name: (a, b) => cmp(a.name, b.name), set: (a, b) => cmp(a.set, b.set) || cmp(a.no, b.no) }[s]);
   const top = new Set(cards.filter(c => price(c) >= 5).sort((a, b) => price(b) - price(a)).slice(0, Math.max(1, Math.ceil(cards.length / 8))));
@@ -479,7 +480,13 @@ function draw() {
   $('main').innerHTML = h; extras.note(v, n); if (cards.length) fun.check();
   if ($('cam').hidden) fresh.clear();
 }
-$('main').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openView(b.dataset.id); };
+$('main').onclick = e => {
+  const b = e.target.closest('[data-id]'); if (!b) return; const a = b.getBoundingClientRect(); openView(b.dataset.id); const l = $('strip').children[cur]?.querySelector('.live'); if (!l?.animate || still.matches) return;
+  /* the card flies out of the shelf */
+  const q = l.getBoundingClientRect(); l.animate([{ transform: `translate(${a.left + a.width / 2 - q.left - q.width / 2}px,${a.top + a.height / 2 - q.top - q.height / 2}px) scale(${a.width / q.width})` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.85,.25,1.08)' }); for (const x of $('strip').children[cur].querySelectorAll('.pr,.info')) x.animate([{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 90, fill: 'backwards', easing: 'ease-out' });
+};
+/* the total counts up or down when it changes */
+let sumNow = null; function rollSum(v) { const e = $('sum'), a = sumNow, me = rollSum.n = (rollSum.n || 0) + 1, show = x => { e.textContent = x ? money(x) : '$0'; }; sumNow = v; if (a == null || Math.abs(a - v) < .01 || still.matches || scrollY > 300) return show(v); const t0 = performance.now(); (function f(t) { if (me !== rollSum.n) return; const k = Math.max(0, Math.min(1, (t - t0) / 700)); show(a + (v - a) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(f); })(t0); }
 $('q').oninput = draw; $('so').onchange = () => { draw(); try { localStorage.sort = $('so').value; } catch {} };
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; draw(); } });
 
