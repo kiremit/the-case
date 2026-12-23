@@ -36,7 +36,7 @@ const fun = (() => {
     ['runa', 'Runner', 'Score 100 in Buddy Run', () => flags().runa], ['runb', 'Marathon', 'Score 500 in Buddy Run', () => flags().runb],
     ['brain', 'Elephant brain', 'Get 3 stars in Pairs', () => flags().brain], ['pro', 'Price pro', '10 in a row in Price Duel', () => flags().pro],
     ['champ', 'Champion', 'Beat all 6 rivals in Buddy Battle', () => flags().champ], ['sky', 'Astronaut', 'Score 300 in Sky Hop', () => flags().sky], ['trade', 'Dealer', 'Finish a trade', () => flags().trade],
-    ['share', 'Show off', 'Share a picture', () => flags().shared], ['shake', 'Secret finder', '???', () => flags().shake], ['party', 'Party animal', '???', () => flags().party]
+    ['share', 'Show off', 'Share a picture', () => flags().shared], ['shake', 'Secret finder', '???', () => flags().shake], ['party', 'Party animal', '???', () => flags().party], ['evil', 'Good twin', '???', () => flags().evil]
   ];
   let wait = [], busy = 0;
   function flag(k) { const f = flags(); if (!f[k]) { f[k] = 1; mem.set('flags', f); } check(); }

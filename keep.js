@@ -1,6 +1,6 @@
 'use strict';
 /* updates without losing anything: a bar when a new version is ready, safety copies, and a reminder to back up */
-const APP = 15, NEWS = 'New: you! Plus Trade check and 2 games.';
+const APP = 17, NEWS = 'New: six ways to eat a card. Bon appetit!';
 const keep = (() => {
   let reg = null, asked = 0; const bar = $('upd'), DAYS = 30;
   /* safety copies: all facts about the cards, in a database of their own. Photos stay where they are */
