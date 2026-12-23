@@ -43,8 +43,8 @@ function market(c) {
 }
 const price = c => c.own ?? market(c);
 
-async function api(path) {
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+async function api(path, ms = 12000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(API + path, { signal: ctl.signal });
     if (!r.ok) throw Error(r.status);
@@ -79,48 +79,130 @@ async function refresh(force) {
   return { n, bad };
 }
 
-/* ---------- matching a scan to a card ---------- */
+/* ---------- the full card list, kept on the phone and renewed weekly ---------- */
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const same = (a, b) => /^\d+$/.test(a) && /^\d+$/.test(b) ? +a === +b : norm(a) === norm(b);
-/* how much of the card's name shows up in the text that was read, 0 to 1 */
-function near(name, text) {
-  const n = norm(name), t = norm(text);
-  if (!n || !t) return 0;
-  if (t.includes(n)) return 1;
-  if (n.length < 3) return 0;
-  let k = 0;
-  for (let i = 0; i < n.length - 1; i++) if (t.includes(n.slice(i, i + 2))) k++;
-  return k / (n.length - 1) * .9;
+const words = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]s\b/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+const EXTRA = new Set('ex gx v vmax vstar vunion lv x break prime legend star mega m dark light shining radiant shiny team rocket delta species alolan galarian hisuian paldean'.split(' '));
+const core = s => { const w = words(s), k = w.filter(x => !EXTRA.has(x) && x.length > 1); return (k.length ? k : w).join(' '); };
+async function kept(path, ms) {
+  let box, hit, at0 = 0;
+  try { box = await caches.open('tcg-list'); hit = await box.match(path); at0 = +hit?.headers.get('x-at') || 0; } catch {}
+  if (hit && Date.now() - at0 < 7 * DAY) return hit.json();
+  try {
+    const j = await api(path, ms);
+    try { await box?.put(path, new Response(JSON.stringify(j), { headers: { 'x-at': String(Date.now()) } })); } catch {}
+    return j;
+  } catch (e) { if (hit) return hit.json(); throw e; }
 }
-async function match(read) {
-  const sets = await once('/sets');
-  const m = read.no && read.of ? sets.filter(s => s.cardCount?.official === +read.of) : [];
-  const out = [];
-  const full = await Promise.all(m.slice(0, 12).map(s => once('/sets/' + encodeURIComponent(s.id)).catch(() => null)));
-  for (const s of full) for (const c of s?.cards || [])
-    if (same(String(c.localId), read.no)) out.push({ id: c.id, name: c.name, no: c.localId, set: s.name, of: read.of, score: .5 + near(c.name, read.name) });
-  out.sort((a, b) => b.score - a.score);
-  if (out.length && out[0].score > .8) return out;
-  const words = (read.name || '').split(/[^\p{L}']+/u).filter(w => w.length > 3).sort((a, b) => b.length - a.length).slice(0, 2);
-  for (const w of words) {
-    const r = await search(w, read.no).catch(() => []);
-    out.push(...r.filter(x => !out.some(o => o.id === x.id)).map(x => ({ ...x, score: near(x.name, read.name) * .8 + (read.no && same(String(x.no), read.no) ? .3 : 0) })).filter(x => x.score > .6));
+let cat;
+function catalog() {
+  return cat ||= (async () => {
+    const [list, sets, pocket] = await Promise.all([kept('/cards', 60000), kept('/sets', 30000), kept('/series/tcgp', 15000).catch(() => null)]);
+    /* the phone game's cards don't exist on paper */
+    const digital = new Set((pocket?.sets || []).map(x => x.id)), S = new Map(sets.map(x => [x.id, x]));
+    const all = [], byName = new Map(), byNo = new Map(), byCore = new Map(), push = (m, k, v) => { const a = m.get(k); a ? a.push(v) : m.set(k, [v]); };
+    for (const c of list) {
+      const id = String(c.id), sid = id.slice(0, id.lastIndexOf('-')), st = S.get(sid);
+      if (digital.has(sid) || /\/tcgp\//.test(c.image || '') || (!pocket && /^([AB]\d+[a-z]?|P-[AB])$/.test(sid))) continue;
+      const o = { id, name: c.name, no: String(c.localId), set: st?.name || '', of: st?.cardCount?.official || 0, img: /^https:\/\/assets\.tcgdex\.net\//.test(c.image || '') ? c.image + '/low.webp' : '' };
+      all.push(o); push(byName, norm(o.name), o);
+      for (const w of new Set(core(o.name).split(' '))) push(byCore, w, o);
+      if (/^\d+$/.test(o.no) && o.of) push(byNo, +o.no + '/' + o.of, o);
+    }
+    const names = [...byName].filter(([k]) => k.length > 2).map(([k, v]) => ({ k, name: v[0].name }));
+    /* bare names too, because suffix logos are rarely readable */
+    const seen = new Set(names.map(n => n.k));
+    for (const c of all) { const k = norm(core(c.name)); if (k.length > 2 && !seen.has(k)) { seen.add(k); names.push({ k, name: core(c.name) }); } }
+    return { all, byName, byNo, byCore, names };
+  })().catch(e => { cat = null; throw e; });
+}
+const kin = (C, name) => { const w = core(name).split(' '); return (C.byCore.get(w[0]) || []).filter(c => { const k = core(c.name).split(' '); return w.every(x => k.includes(x)); }); };
+function alike(a, b) {
+  if (a === b) return 1;
+  const n = a.length, m = b.length, top = Math.max(n, m); if (Math.abs(n - m) > top * .25) return 0;
+  let p = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let i = 1; i <= n; i++) { const q = [i]; for (let j = 1; j <= m; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; }
+  return 1 - p[m] / top;
+}
+/* The card's name is the biggest name near the top. "Evolves from X" is small and does not count. */
+function bestNames(C, lines) {
+  const found = new Map();
+  for (const l of lines) for (let i = 0; i < l.length; i++) for (let n = 1; n <= 4 && i + n <= l.length; n++) {
+    const part = l.slice(i, i + n), t = norm(part.map(w => w.text).join('')); if (t.length < 3 || /^\d+$/.test(t)) continue;
+    const h = part.reduce((a, w) => a + w.h, 0) / n, before = l.slice(Math.max(0, i - 2), i).map(w => norm(w.text)).join(' ');
+    const small = /fr[ao]m|evo|vol|ved|put|stage/.test(before) || /^(basic|stage\d?|evolves|from|put|card|the|on)$/.test(t);
+    if (small) continue;
+    for (const x of C.names) {
+      if (t.length < 5 && t !== x.k) continue;
+      const s = alike(t, x.k); if (s < .74) continue;
+      const v = s + Math.min(h, .034) * 14 + Math.min(x.k.length, 12) * .01, o = found.get(x.k);
+      if (!o || o.v < v) found.set(x.k, { v, s, h, name: x.name });
+    }
   }
-  return out.sort((a, b) => b.score - a.score);
+  return [...found.values()].sort((a, b) => b.v - a.v);
 }
+
+/* ---------- comparing the photo with catalog pictures ---------- */
+const GW = 16, GH = 22, GN = GW * GH;
+const gcv = document.createElement('canvas'); gcv.width = GW; gcv.height = GH;
+const gx = gcv.getContext('2d', { willReadFrequently: true });
+function grid(src, x, y, w, h) {
+  gx.fillStyle = '#777'; gx.fillRect(0, 0, GW, GH); gx.imageSmoothingQuality = 'high'; gx.drawImage(src, x, y, w, h, 0, 0, GW, GH);
+  const d = gx.getImageData(0, 0, GW, GH).data, o = new Float32Array(GN * 3);
+  for (let c = 0; c < 3; c++) {
+    let m = 0, v = 0; for (let i = 0; i < GN; i++) m += d[i * 4 + c]; m /= GN;
+    for (let i = 0; i < GN; i++) { const q = d[i * 4 + c] - m; o[c * GN + i] = q; v += q * q; }
+    v = Math.sqrt(v * 3) || 1; for (let i = 0; i < GN; i++) o[c * GN + i] /= v;
+  }
+  return o;
+}
+/* step down in halves so small copies stay clean */
+function smaller(src, w) { let c = src; while (c.width > w * 2) { const n = canvas(c.width >> 1, c.height >> 1); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); c = n; } const n = canvas(w, Math.round(src.height * w / src.width)); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); return n; }
+function views(sc) {
+  const k = 72 / sc.box.w, s = smaller(sc.cv, Math.round(sc.cv.width * k)), b = sc.box, out = [];
+  for (const z of [.7, .76, .82, .88, .94, 1, 1.07]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+    const w = b.w * z, h = b.h * z, x = b.x + (b.w - w) / 2 + i * b.w * .035, y = b.y + (b.h - h) / 2 + j * b.w * .035;
+    out.push({ r: { x, y, w, h }, g: grid(s, x * k, y * k, w * k, h * k) });
+  }
+  return out;
+}
+const pics = new Map();
+function picGrid(c) {
+  if (!c.img) return null;
+  if (!pics.has(c.img)) pics.set(c.img, (async () => {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
+    try { const r = await fetch(c.img, { signal: ctl.signal }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()), i = new Image(); i.src = u; try { await i.decode(); return grid(smaller(i.width ? toCv(i) : 0, 64), 0, 0, 64, Math.round(64 * i.height / i.width)); } finally { URL.revokeObjectURL(u); } }
+    catch { pics.delete(c.img); return null; } finally { clearTimeout(t); }
+  })());
+  return pics.get(c.img);
+}
+function toCv(i) { const c = canvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); return c; }
+async function compare(sc, L, on) {
+  const V = views(sc), todo = L.slice(0, 180); let fails = 0, done = 0;
+  const work = async () => {
+    for (let c; (c = todo.shift());) {
+      if (sc.job !== job) return;
+      const g = await picGrid(c); on?.(++done / Math.min(L.length, 180));
+      if (!g) { if (++fails > 7 && fails === done) todo.length = 0; continue; }
+      let best = -1, r = null;
+      for (const v of V) { let s = 0; for (let i = 0; i < g.length; i++) s += g[i] * v.g[i]; if (s > best) { best = s; r = v.r; } }
+      c.look = best; c.rect = r;
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+}
+
 /* "Name", "Name 12" or "Name 12/150" */
-async function search(q, no) {
-  const m = q.match(/^(.*?)\s*#?([a-z]{0,4}\d+)?(?:\s*\/\s*([a-z]{0,2}\d+))?\s*$/i);
-  let name = (m?.[1] || '').trim(), n = m?.[2] || no || '';
-  if (!name && m?.[2] && m?.[3]) return match({ no: m[2], of: m[3], name: '' });
-  if (!name) { name = q.trim(); n = ''; }
-  if (name.length < 2) return [];
-  const [list, sets] = await Promise.all([once('/cards?name=' + encodeURIComponent(name)), once('/sets')]);
-  const S = new Map(sets.map(s => [s.id, s]));
-  return list.map(c => {
-    const s = S.get(c.id.slice(0, c.id.lastIndexOf('-')));
-    return { id: c.id, name: c.name, no: c.localId, set: s?.name || '', of: s?.cardCount?.official || 0 };
-  }).sort((a, b) => (n ? same(String(b.no), n) - same(String(a.no), n) : 0) || (norm(b.name) === norm(name)) - (norm(a.name) === norm(name)));
+async function search(q) {
+  const C = await catalog(), m = q.match(/(?:^|\s)#?([a-z]{0,4}\d+)(?:\s*\/\s*[a-z]{0,2}(\d+))?\s*$/i), no = m?.[1] || '', of = m?.[2] || '';
+  let name = m ? q.slice(0, m.index).trim() : q.trim();
+  if (!name && no && of) return (C.byNo.get(+no + '/' + +of) || []).slice();
+  if (!name) name = q.trim();
+  const n = norm(name); if (n.length < 2) return [];
+  let L = C.all.filter(c => norm(c.name).includes(n) || norm(c.set).includes(n) && n.length > 4);
+  if (!L.length) { const b = C.names.map(x => ({ x, s: alike(n, x.k) })).sort((a, b) => b.s - a.s)[0]; if (b?.s > .6) L = kin(C, b.x.name); }
+  const hit = c => (no && (norm(c.no) === norm(no) || +c.no === +no) ? 2 : 0) + (of && c.of === +of ? 1 : 0);
+  return L.map((c, i) => ({ c, i, h: hit(c), e: norm(c.name) === n ? 1 : 0 })).sort((a, b) => b.h - a.h || b.e - a.e || a.i - b.i).map(x => x.c);
 }
 
 /* ---------- reading the photo, on the phone ---------- */
@@ -155,18 +237,31 @@ function strip(src, x, y, w, h, outW, inv) {
   g.putImageData(im, 0, 0);
   return c;
 }
-async function read(cv) {
-  const w = await reader(), out = { no: '', of: '', name: '' };
-  await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789/' });
-  /* numbers sit bottom left on newer cards, bottom right on older ones */
-  for (const [x, inv] of [[.02, 0], [.5, 0], [.02, 1], [.5, 1]]) {
-    const t = (await w.recognize(strip(cv, x, .86, .48, .14, 1300, inv))).data.text;
-    const m = t.match(/(\d{1,3})\s*\/\s*(\d{2,3})(?!\d)/);
-    if (m) { out.no = String(+m[1]); out.of = String(+m[2]); break; }
+async function readNames(sc, C) {
+  const w = await reader(), b = sc.box; let best = [];
+  /* the card is rarely held perfectly, so try a few areas and sizes until a clear, large name turns up */
+  for (const [psm, top, part, size] of [['11', 0, .35, 1100], ['6', -.05, .27, 900], ['11', -.05, .27, 1300], ['11', .1, .35, 1100], ['6', .04, .22, 1000]]) {
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '' });
+    const x = Math.max(0, b.x - b.w * .02), y = Math.max(0, b.y + top * b.h), h = b.h * part;
+    const cv = strip(sc.cv, x / sc.cv.width, y / sc.cv.height, Math.min(sc.cv.width - x, b.w * 1.04) / sc.cv.width, h / sc.cv.height, size, 0);
+    const { data } = await w.recognize(cv, {}, { blocks: true, text: false }), k = h / cv.height / b.h;
+    if (sc.job !== job) return best;
+    const lines = (data.blocks || []).flatMap(q => q.paragraphs).flatMap(q => q.lines).map(l => l.words.flatMap(x => x.text.split(/[^\p{L}\p{N}'’é-]+/u).filter(Boolean).map(text => ({ text, h: (x.bbox.y1 - x.bbox.y0) * k }))));
+    best = best.concat(bestNames(C, lines)).sort((p, q) => q.v - p.v);
+    if (best[0]?.s > .86 && best[0].h > .024) break;
   }
-  await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
-  for (const inv of [0, 1]) out.name += ' ' + (await w.recognize(strip(cv, .05, .01, .8, .12, 1200, inv))).data.text.replace(/\s+/g, ' ');
-  out.name = out.name.trim();
+  return best;
+}
+async function readNumbers(sc, C, want) {
+  const w = await reader(), b = sc.box, out = [];
+  await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789/' });
+  /* bottom right on older cards, bottom left on newer ones. Only numbers that exist count. */
+  for (const [x, inv] of [[.5, 0], [0, 0], [.5, 1], [0, 1]]) {
+    const sx = Math.max(0, b.x + (x - .03) * b.w), sy = b.y + b.h * .8, sw = Math.min(b.w * .56, sc.cv.width - sx), sh = Math.min(b.h * .25, sc.cv.height - sy);
+    const t = (await w.recognize(strip(sc.cv, sx / sc.cv.width, sy / sc.cv.height, sw / sc.cv.width, sh / sc.cv.height, 1500, inv))).data.text;
+    for (const m of t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})(?!\d)/g)) for (const c of C.byNo.get(+m[1] + '/' + +m[2]) || []) if (!out.includes(c)) out.push(c);
+    if (out.some(c => !want || want.has(c.id))) break;
+  }
   return out;
 }
 
@@ -175,7 +270,7 @@ let stream = null, added = 0, job = 0, shot = null, camOn = false;
 async function openCam() {
   added = 0; $('cn').textContent = ''; $('cam').hidden = false; camOn = true;
   document.body.style.overflow = 'hidden';
-  reader().catch(() => {});
+  reader().catch(() => {}); catalog().catch(() => {});
   await startCam();
 }
 async function startCam() {
@@ -185,7 +280,7 @@ async function startCam() {
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (!camOn) { s.getTracks().forEach(t => t.stop()); return; }
     stream = s; $('vid').srcObject = s; await $('vid').play();
-  } catch { $('ct').textContent = 'No camera access. Tap the orange button to take a photo instead.'; }
+  } catch { $('ct').textContent = 'No camera access. Tap the round button to take a photo instead.'; }
 }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('vid').srcObject = null; }
 function closeCam() { camOn = false; stopCam(); $('cam').hidden = true; document.body.style.overflow = ''; draw(); }
@@ -197,17 +292,18 @@ function snap() {
   if (!stream?.active || !v.videoWidth) { $('file').setAttribute('capture', 'environment'); $('file').click(); return; }
   const f = $('fr').getBoundingClientRect(), b = v.getBoundingClientRect(), k = Math.max(b.width / v.videoWidth, b.height / v.videoHeight);
   const ox = (v.videoWidth - b.width / k) / 2, oy = (v.videoHeight - b.height / k) / 2;
-  const w = f.width / k, h = f.height / k, c = canvas(Math.round(Math.min(w, 1600)), Math.round(Math.min(w, 1600) * 88 / 63));
-  c.getContext('2d').drawImage(v, ox + (f.left - b.left) / k, oy + (f.top - b.top) / k, w, h, 0, 0, c.width, c.height);
-  v.pause(); found(c);
+  const w = f.width / k, h = f.height / k, x = ox + (f.left - b.left) / k, y = oy + (f.top - b.top) / k, m = w * .1;
+  const X = Math.max(0, x - m), Y = Math.max(0, y - m), W = Math.min(v.videoWidth, x + w + m) - X, H = Math.min(v.videoHeight, y + h + m) - Y, q = Math.min(1, 1900 / W), c = canvas(Math.round(W * q), Math.round(H * q));
+  c.getContext('2d').drawImage(v, X, Y, W, H, 0, 0, c.width, c.height);
+  v.pause(); found({ cv: c, box: { x: (x - X) * q, y: (y - Y) * q, w: w * q, h: h * q } });
 }
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const u = URL.createObjectURL(f), i = new Image(); i.src = u;
   try { await i.decode(); } catch { URL.revokeObjectURL(u); toast('That photo could not be opened.'); return; }
-  const r = 63 / 88, iw = i.naturalWidth, ih = i.naturalHeight, w = Math.min(iw, ih * r), h = w / r, W = Math.round(Math.min(w, 1600)), c = canvas(W, Math.round(W / r));
-  c.getContext('2d').drawImage(i, (iw - w) / 2, (ih - h) / 2, w, h, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(u); found(c);
+  const r = 63 / 88, q = Math.min(1, 2400 / Math.max(i.naturalWidth, i.naturalHeight)), c = canvas(Math.round(i.naturalWidth * q), Math.round(i.naturalHeight * q)), w = Math.min(c.width, c.height * r), h = w / r;
+  c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(u); found({ cv: c, box: { x: (c.width - w) / 2, y: (c.height - h) / 2, w, h } });
 };
 
 /* ---------- result slip ---------- */
@@ -231,41 +327,66 @@ function tint(src) {
 let hits = [], shotUrl = '', relink = null;
 function slip(title, note, q) {
   const u = shotUrl || (relink ? pic(relink) : '');
-  $('slip').innerHTML = `<div class="shot">${u ? `<span class="cd"><img src="${u}" alt=""></span>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p></div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink ? '' : '<button class="btn wh" id="plain" style="border:1.5px solid #111">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
+  $('slip').innerHTML = `<div class="shot">${u ? `<span class="cd"><img src="${u}" alt=""></span>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p></div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink ? '' : '<button class="btn wh" id="plain">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
   $('sheet').hidden = false;
   $('sf').onsubmit = e => { e.preventDefault(); $('sq').blur(); lookup($('sq').value); };
   $('again').onclick = closeSlip;
   if ($('plain')) $('plain').onclick = () => { const n = $('sq').value.trim(); if (!n) { $('sn').textContent = 'Type a name for this card first.'; $('sq').focus(); return; } add({ name: n }); };
 }
 function closeSlip() {
-  job++; $('sheet').hidden = true; if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = ''; shot = null; relink = null;
+  job++; $('sheet').hidden = true; if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = ''; shot = null; scan = null; relink = null;
   if (camOn) startCam();
 }
 const tell = (t, n) => { $('st').textContent = t; $('sn').textContent = n; };
-function show(list, best) {
-  const me = job; hits = list.slice(0, 40);
-  $('hits').innerHTML = hits.map((h, i) => `<button class="hit${best && !i ? ' best' : ''}" data-i="${i}"><span><b>${esc(h.name)}</b><small>${esc([h.set, h.no + (h.of ? '/' + h.of : '')].filter(Boolean).join(', '))}</small></span><span class="p" id="p${i}"></span></button>`).join('');
-  hits.slice(0, 6).forEach((h, i) => once('/cards/' + encodeURIComponent(h.id)).then(d => {
+let shown = 0, bestOne = false;
+function show(list, best) { hits = list; shown = 0; bestOne = best; $('hits').innerHTML = ''; more(); }
+function more() {
+  const me = job, from = shown, part = hits.slice(from, from + 8); shown += part.length;
+  $('hits').querySelector('.more')?.remove();
+  $('hits').insertAdjacentHTML('beforeend', part.map((h, j) => { const i = from + j; return `<button class="hit${bestOne && !i ? ' best' : ''}" data-i="${i}"><span class="th">${h.img ? `<img src="${esc(h.img)}" alt="" loading="lazy">` : ''}</span><span class="nm"><b>${esc(h.name)}</b><small>${esc([h.set, h.no + (h.of ? '/' + h.of : '')].filter(Boolean).join(', '))}</small></span><span class="p" id="p${i}"></span></button>`; }).join('') + (shown < hits.length ? `<button class="more">Show more (${hits.length - shown})</button>` : ''));
+  part.forEach((h, j) => once('/cards/' + encodeURIComponent(h.id)).then(d => {
     if (me !== job) return;
-    const c = { fin: '' }; applyCard(c, d); const e = $('p' + i); if (e) e.textContent = money(market(c));
+    const c = { fin: '' }; applyCard(c, d); const e = $('p' + (from + j)); if (e) e.textContent = money(market(c));
   }).catch(() => {}));
 }
-$('slip').addEventListener('click', e => { const b = e.target.closest('.hit'); if (b) choose(hits[+b.dataset.i]); });
+$('slip').addEventListener('click', e => { if (e.target.closest('.more')) return more(); const b = e.target.closest('.hit'); if (b) choose(hits[+b.dataset.i]); });
 
-async function found(cv) {
-  const me = ++job; relink = null; shot = cv;
-  const b = await toBlob(cv, 240, .8); if (me !== job) return;
+/* the part of the photo that is the card */
+function cutOut(sc, r, w) {
+  const c = canvas(w, Math.round(w * 88 / 63)), g = c.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+  g.drawImage(sc.cv, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height); return c;
+}
+let scan = null;
+async function found(sc) {
+  const me = sc.job = ++job; relink = null; scan = sc; shot = cutOut(sc, sc.box, 900);
+  const b = await toBlob(shot, 240, .8); if (me !== job) return;
   shotUrl = URL.createObjectURL(b); slip('Reading the card', 'This takes a few seconds.');
-  let r;
-  try { r = await read(cv); } catch { if (me === job) tell('Which card is it?', 'The text could not be read. Search for it below.'); return; }
-  if (me !== job) return;
-  tell('Looking it up', r.no ? `Number ${r.no}/${r.of}` : 'No number found, trying the name.');
-  let L;
-  try { L = await match(r); } catch { if (me === job) tell('No connection', 'Search again when you are online, or save it without a price.'); return; }
-  if (me !== job || $('sq').value) return;
+  let C;
+  try { C = await catalog(); } catch { if (me === job) tell('No connection', 'The card list could not be loaded. Try again when you are online.'); return; }
+  let names, nums, L, ids0;
+  try {
+    names = await readNames(sc, C); if (me !== job) return;
+    const top = names.filter(n => n.v > names[0].v - .16).slice(0, 3), ids = new Set();
+    L = top.flatMap(n => kin(C, n.name)).filter(c => !ids.has(c.id) && ids.add(c.id));
+    if (top[0]) tell('Looks like ' + top[0].name, 'Finding the right one.');
+    ids0 = ids;
+    nums = await readNumbers(sc, C, L.length ? ids : null); if (me !== job) return;
+    const both = nums.filter(c => ids.has(c.id));
+    if (!L.length || (!both.length && names[0].s < .85)) L = L.concat(nums.filter(c => !ids.has(c.id)));
+    nums = new Set(nums.map(c => c.id));
+    /* the ones that fit the number go first, so they are compared first */
+    L.sort((a, b) => nums.has(b.id) - nums.has(a.id));
+  } catch { if (me === job) tell('Which card is it?', 'The text could not be read. Search for it below.'); return; }
   if (!L.length) { tell('Which card is it?', 'No match from the photo. Search for it below.'); return; }
-  tell(L.length > 1 ? 'Which one is it?' : 'Is this it?', 'Tap the right card to add it.');
-  show(L, L[0].score > 1.2);
+  for (const c of L) { c.look = 0; c.rect = null; }
+  if (L.length > 1) await compare(sc, L, p => { if (me === job) $('sn').textContent = `Comparing pictures, ${Math.round(p * 100)}%`; });
+  if (me !== job || $('sq').value) return;
+  const eyes = Math.max(...L.map(c => c.look)), weak = !names[0] || names[0].s < .86 || names[0].h < .024;
+  if (weak && eyes > 0 && eyes < .5 && !L.some(c => nums.has(c.id) && ids0.has(c.id))) { tell('Which card is it?', 'Not sure from this photo. Fill the frame with the card, or search below.'); return; }
+  const score = c => c.look + (nums.has(c.id) ? .3 : 0);
+  L.sort((a, b) => score(b) - score(a));
+  const sure = L.length === 1 || score(L[0]) - score(L[1]) > .05 && (L[0].look > .5 || nums.has(L[0].id));
+  tell(sure ? 'Is this it?' : 'Which one is it?', 'Tap the right card to add it.'); show(L, sure);
 }
 async function lookup(q) {
   const me = ++job; q = q.trim(); if (!q) return;
@@ -285,6 +406,7 @@ async function choose(h) {
     if (!d) { tell('No connection', 'Try again in a moment.'); return; }
     c.fin = ''; c.own = null; applyCard(c, d); await put(c); closeSlip(); draw(); openView(c.id); return;
   }
+  if (shot && scan && h.rect && h.look > .5) shot = cutOut(scan, h.rect, 900);
   if (d) add(null, d);
   else add({ cid: h.id, name: h.name, no: String(h.no), set: h.set, of: h.of });
 }
@@ -294,41 +416,44 @@ async function add(base, d) {
   try {
     const c = { id: crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2), name: '', no: '', set: '', of: 0, rar: '', fin: '', prices: {}, own: null, qty: 1, added: Date.now(), at: 0, hue: null, ...base };
     if (d) applyCard(c, d);
-    const dup = c.cid && cards.find(x => x.cid === c.cid);
+    const dup = c.cid && cards.find(x => x.cid === c.cid), before = cards.reduce((a, x) => a + x.qty, 0), it = dup || c;
+    let note;
     if (dup) {
       dup.qty++; await put(dup);
-      toast(`${dup.name}: now ${dup.qty} copies`, 'Undo', () => { dup.qty--; put(dup); draw(); });
+      note = [`${dup.name}: now ${dup.qty} copies`, 'Undo', () => { dup.qty--; put(dup); draw(); }];
     } else {
       if (shot) { c.hue = tint(shot); [c.photo, c.thumb] = await Promise.all([toBlob(shot, 900, .85), toBlob(shot, 330, .8)]); }
-      await put(c); cards.push(c);
-      const p = price(c);
-      toast(`${c.name} added${p != null ? ', ' + money(p) : ''}`, 'Undo', () => { cards = cards.filter(x => x !== c); drop(c.id); draw(); });
+      await put(c); cards.push(c); fresh.add(c.id);
+      note = [`${c.name} added`, 'Undo', () => { cards = cards.filter(x => x !== c); drop(c.id); draw(); }];
     }
     navigator.storage?.persist?.().catch(() => {});
     if (camOn) $('cn').textContent = ++added + ' added';
     closeSlip(); draw();
+    show3(it, { copies: it.qty, before, after: before + 1 }).then(() => { toast(...note); scene.hop(); });
   } finally { adding = false; }
 }
 
 /* ---------- the shelves ---------- */
 let list = [];
+const fresh = new Set();
 function draw() {
   const q = norm($('q').value), s = $('so').value, cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
   const n = cards.reduce((a, c) => a + c.qty, 0), v = cards.reduce((a, c) => a + c.qty * (price(c) || 0), 0);
-  $('cnt').textContent = `${n.toLocaleString('en-US')} ${n === 1 ? 'card' : 'cards'} worth`; $('sum').textContent = v ? money(v) : '$0';
+  $('cnt').textContent = `${n.toLocaleString('en-US')} ${n === 1 ? 'card' : 'cards'}`; $('lvl').textContent = Math.floor(n / 10) + 1; $('xp').innerHTML = Array.from({ length: 10 }, (_, i) => `<i${i < n % 10 ? ' class="on"' : ''}></i>`).join(''); $('xp').setAttribute('aria-label', `${10 - n % 10} more cards to the next level`); $('sum').textContent = v ? money(v) : '$0';
   $('find').hidden = !cards.length && !q;
   list = cards.filter(c => !q || norm(c.name + c.set + c.no).includes(q)).sort({ new: (a, b) => b.added - a.added, val: (a, b) => (price(b) || 0) - (price(a) || 0), name: (a, b) => cmp(a.name, b.name), set: (a, b) => cmp(a.set, b.set) || cmp(a.no, b.no) }[s]);
   const top = new Set(cards.filter(c => price(c) >= 5).sort((a, b) => price(b) - price(a)).slice(0, Math.max(1, Math.ceil(cards.length / 8))));
   const w = innerWidth, per = w < 560 ? 3 : w < 860 ? 5 : 7; $('main').style.setProperty('--n', per);
   let h = '';
-  if (!cards.length) h = '<div class="empty"><h2>The shelves are empty</h2><p>Tap the orange button and scan your first card.</p></div>';
-  else if (!list.length) h = '<div class="empty"><h2>Not in the case</h2><p>No card here matches that.</p></div>';
+  if (!cards.length) h = '<div class="empty"><h2 class="go">Insert first card</h2><p>Tap Scan card and hold a card in the frame. Every 10 cards you go up a level.</p></div>';
+  else if (!list.length) h = '<div class="empty"><h2>Not in here</h2><p>No card here matches that.</p></div>';
   const rows = Math.max(Math.ceil(list.length / per), cards.length ? 1 : 2);
   if (list.length || !cards.length) for (let r = 0; r < rows; r++) {
     const L = list.slice(r * per, r * per + per);
-    h += `<section class="shelf"><div class="row">${L.map(c => { const u = pic(c); return `<button class="cd${u ? '' : ' txt'}" data-id="${esc(c.id)}" aria-label="${esc(c.name)}">${u ? `<img src="${u}" alt="" loading="lazy">` : esc(c.name)}</button>`; }).join('')}${L.length ? '' : '<span class="gap"></span>'.repeat(per)}</div><div class="rail">${L.map(c => { const p = price(c); return `<span class="tag${top.has(c) ? ' up' : ''}"><i>${c.qty > 1 ? 'x' + c.qty : esc(c.no)}</i><b>${p == null ? '?' : p >= 100 ? '$' + Math.round(p).toLocaleString('en-US') : money(p)}</b></span>`; }).join('')}</div></section>`;
+    h += `<section class="shelf"><div class="row">${L.map(c => { const u = pic(c); return `<button class="cd${u ? '' : ' txt'}${top.has(c) ? ' top' : ''}${fresh.has(c.id) ? ' new' : ''}" data-id="${esc(c.id)}" aria-label="${esc(c.name)}">${u ? `<img src="${u}" alt="" loading="lazy">` : esc(c.name)}</button>`; }).join('')}${L.length ? '' : '<span class="gap"></span>'.repeat(per)}</div><div class="rail">${L.map(c => { const p = price(c); return `<span class="tag${top.has(c) ? ' up' : ''}"><i>${c.qty > 1 ? 'x' + c.qty : esc(c.no)}</i><b>${p == null ? '?' : p >= 100 ? '$' + Math.round(p).toLocaleString('en-US') : money(p)}</b></span>`; }).join('')}</div></section>`;
   }
   $('main').innerHTML = h;
+  if ($('cam').hidden) fresh.clear();
 }
 $('main').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openView(b.dataset.id); };
 $('q').oninput = draw; $('so').onchange = () => { draw(); try { localStorage.sort = $('so').value; } catch {} };
@@ -339,7 +464,7 @@ let vl = [], cur = -1, scrollY0 = 0;
 const page = c => {
   const p = price(c), t = p == null ? 'No price' : money(p), u = pic(c, 1), V = Object.keys(c.prices || {}), v = c.prices?.[c.fin];
   const line = (a, b) => `<div class="ln"><span>${a}</span>${b}</div>`;
-  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .43) * 10) / 10}vw">${t}</div><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}</div>
+  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .42) * 10) / 10}vw">${t}</div><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}</div>
   <div class="info"><h2>${esc(c.name)}</h2><p>${esc([c.set, c.no && c.no + (c.of ? '/' + c.of : ''), c.rar].filter(Boolean).join(', ') || 'Not matched to a card yet')}</p>
   ${line('Copies', '<span class="st"><button data-a="less" aria-label="One less">&minus;</button><b>' + c.qty + '</b><button data-a="more" aria-label="One more">+</button></span>')}
   ${V.length > 1 ? line('Finish', `<select data-a="fin" aria-label="Finish">${V.map(k => `<option value="${esc(k)}"${k === c.fin ? ' selected' : ''}>${esc(finName(k))}</option>`).join('')}</select>`) : ''}
@@ -387,7 +512,7 @@ $('strip').addEventListener('change', e => {
 const b64 = b => b ? new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }) : null;
 const unb64 = s => { if (typeof s !== 'string' || !s.startsWith('data:image/')) return undefined; const a = atob(s.slice(s.indexOf(',') + 1)), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: 'image/jpeg' }); };
 $('more').onclick = () => {
-  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o3">Update all prices</button><button class="btn wh" id="o4" style="border:1.5px solid #111">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made app. Card data and prices from TCGdex.</p>`;
+  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o3">Update all prices</button><button class="btn" id="o5">Sound: ${quiet() ? 'off' : 'on'}</button><button class="btn wh" id="o4">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made gift, not linked to Nintendo or The Pokémon Company. Card data and prices from TCGdex.</p>`;
   $('sheet').hidden = false; $('o4').onclick = closeSlip;
   let ready = null;
   $('o1').onclick = async () => {
@@ -395,12 +520,13 @@ $('more').onclick = () => {
     if (!ready) {
       b.disabled = true; b.textContent = 'Preparing...';
       const out = []; for (const c of cards) out.push({ ...c, photo: await b64(c.photo), thumb: await b64(c.thumb) });
-      const d = new Date(); ready = new File([JSON.stringify({ app: 'the-case', v: 1, cards: out })], `the-case-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
+      const d = new Date(); ready = new File([JSON.stringify({ app: 'the-case', v: 1, cards: out })], `vinnys-pokemons-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
       b.disabled = false; b.textContent = 'Backup is ready, tap to save'; return;
     }
     if (navigator.canShare?.({ files: [ready] })) { try { await navigator.share({ files: [ready] }); closeSlip(); } catch {} }
     else { const a = document.createElement('a'), u = URL.createObjectURL(ready); a.href = u; a.download = ready.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); closeSlip(); }
   };
+  $('o5').onclick = () => { try { localStorage.mute = quiet() ? '0' : '1'; } catch {} $('o5').textContent = 'Sound: ' + (quiet() ? 'off' : 'on'); beep(ARP); };
   $('o2').onclick = () => $('rest').click();
   $('o3').onclick = async () => { closeSlip(); toast('Updating prices...'); const r = await refresh(true); toast(r.bad ? `${r.n} updated, ${r.bad} could not be reached` : `${r.n} ${r.n === 1 ? 'price' : 'prices'} updated`); };
 };
@@ -415,7 +541,7 @@ $('rest').onchange = async e => {
       await put(k); cards.push(k); n++;
     }
     closeSlip(); draw(); toast(`${n} ${n === 1 ? 'card' : 'cards'} restored`);
-  } catch { toast('That is not a backup from The case.'); }
+  } catch { toast('That is not a backup from this app.'); }
 };
 
 let tt;
@@ -431,6 +557,9 @@ $('cs').onclick = () => { job++; relink = null; shot = null; slip('Which card is
 /* ---------- start ---------- */
 (async () => {
   const solo = navigator.standalone || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  /* iOS reports a page that is too short when opened from the Home Screen */
+  const size = () => { const H = solo && ios && innerWidth < innerHeight ? Math.max(screen.height, innerHeight) : innerHeight, r = document.documentElement.style; r.setProperty('--H', H + 'px'); r.setProperty('--gap', H - innerHeight + 'px'); };
+  size(); addEventListener('resize', size);
   try { $('so').value = localStorage.sort || 'new'; } catch {}
   if (!$('so').value) $('so').value = 'new';
   if (ios && !solo) { let s; try { s = localStorage.here; } catch {} $('inst').hidden = !!s; }
