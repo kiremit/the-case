@@ -126,7 +126,7 @@ const scene = (() => {
 
 /* ---------- the Christmas message ---------- */
 function greet() {
-  const el = $('xm'), cv = el.querySelector('canvas'), g = cv.getContext('2d'); el.hidden = false; el.classList.remove('out'); document.body.style.overflow = 'hidden';
+  fun.flag('shake'); const el = $('xm'), cv = el.querySelector('canvas'), g = cv.getContext('2d'); el.hidden = false; el.classList.remove('out'); document.body.style.overflow = 'hidden';
   const Z = 4, W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), floor = Math.round(H * .87), still = calm.matches; let f = 0, last = 0, on = true;
   const fl = Array.from({ length: Math.min(260, W * 1.6 | 0) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, v: .35 + Math.random() * 1.1, p: Math.random() * 6, s: i % 5 ? 1 : 2 }));
   const big = canvas(40, 46), bot = canvas(14, 24);

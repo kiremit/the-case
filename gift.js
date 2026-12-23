@@ -10,11 +10,12 @@ const extras = {
     if (!cards.length && !mem.get('hist', []).length) return; const h = mem.get('hist', []), t = today(), p = { d: t, v: Math.round(v * 100) / 100, n }, l = h[h.length - 1];
     if (l?.d === t) { if (l.v === p.v && l.n === n) return; h[h.length - 1] = p; } else h.push(p); mem.set('hist', h.slice(-1500));
   },
-  save: () => ({ hist: mem.get('hist', []), pal: mem.get('pal', null), title: savedTitle() }),
+  save: () => ({ hist: mem.get('hist', []), pal: mem.get('pal', null), title: savedTitle(), troph: mem.get('troph', {}), flags: mem.get('flags', {}) }),
   load(m) {
     if (!m || typeof m !== 'object') return;
     if (Array.isArray(m.hist)) { const M = new Map([...m.hist, ...mem.get('hist', [])].filter(p => p && /^\d{4}-\d\d-\d\d$/.test(p.d) && Number.isFinite(p.v)).map(p => [p.d, { d: p.d, v: p.v, n: +p.n || 0 }])); mem.set('hist', [...M.values()].sort((a, b) => a.d < b.d ? -1 : 1)); }
     if (m.pal?.name && !mem.get('pal', {}).name) mem.set('pal', { ...mem.get('pal', {}), name: String(m.pal.name).slice(0, 16) });
+    for (const k of ['troph', 'flags']) if (m[k] && typeof m[k] === 'object') mem.set(k, { ...m[k], ...mem.get(k, {}) });
     if (typeof m.title === 'string' && m.title) { try { localStorage.title = m.title.slice(0, 24); } catch {} setTitle(savedTitle()); }
   }
 };
@@ -26,15 +27,6 @@ function drawChart(cv, H) {
   for (let i = 0; i < H.length - 1; i++) { const x0 = X(H[i]), x1 = X(H[i + 1]), y0 = Y(H[i]), y1 = Y(H[i + 1]); for (let x = x0; x <= x1; x++) { const n = Math.round(y0 + (y1 - y0) * (x - x0) / Math.max(1, x1 - x0)); g.fillStyle = '#1f5a66'; g.fillRect(x, n, 1, h - n); g.fillStyle = '#7ff0dd'; g.fillRect(x, Math.min(y, n), 1, Math.max(2, Math.abs(y - n) + 1)); y = n; } }
   const e = H[H.length - 1]; g.fillStyle = '#ffe27a'; g.fillRect(X(e) - 2, Y(e) - 2, 5, 5);
 }
-function openValue(days = 30) {
-  if (!cards.length) return; relink = null; shot = null;
-  const all = mem.get('hist', []), from = days ? new Date(Date.now() - days * 864e5) : 0, key = from && `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`, H = all.filter(p => !key || p.d >= key), a = H[0], z = H[H.length - 1], df = z && a ? z.v - a.v : 0;
-  const day = p => new Date(p.d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const mv = cards.filter(c => c.first > 0 && c.own == null && market(c) != null).map(c => ({ c, d: market(c) - c.first })).filter(x => Math.abs(x.d) >= .01).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 4), sg = d => (d >= 0 ? '+' : '-') + money(Math.abs(d));
-  $('slip').innerHTML = `<h2>${money(z ? z.v : 0)}</h2><p>${H.length > 1 ? `<span class="${df >= 0 ? 'up' : 'down'}">${sg(df)}</span> since ${day(a)}, including cards you added` : 'Your line starts today. Come back tomorrow to see it move.'}</p><div class="seg">${[[7, 'Week'], [30, 'Month'], [365, 'Year'], [0, 'All']].map(([d, t]) => `<button data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join('')}</div><canvas class="chart" role="img" aria-label="Collection value over time"></canvas>${mv.length ? '<h2 style="font-size:28px;margin:18px 0 4px">Price changes since you added them</h2>' + mv.map(x => `<div class="hit" style="min-height:48px"><span class="nm"><b>${esc(x.c.name)}</b></span><span class="p ${x.d >= 0 ? 'up' : 'down'}">${sg(x.d)}</span></div>`).join('') : ''}<div class="stack"><button class="btn wh" id="vc">Close</button></div>`;
-  $('sheet').hidden = false; $('vc').onclick = closeSlip; for (const b of $('slip').querySelectorAll('.seg button')) b.onclick = () => openValue(+b.dataset.d); if (H.length) drawChart($('slip').querySelector('.chart'), H);
-}
-$('hud').onclick = () => openValue(); $('hud').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openValue(); } };
 
 /* ---------- the buddy: hatches at 3 cards, grows at 10, 30 and 100 ---------- */
 const TINT = { Fire: ['#f2683c', '#ffb36b', '#a93426'], Water: ['#3f8fe0', '#9bd6ff', '#25539c'], Grass: ['#4fa85a', '#b5e07f', '#2b6a42'], Lightning: ['#efbb2e', '#fff0a0', '#a87413'], Psychic: ['#b05fd0', '#f0b6f2', '#6d3490'], Fighting: ['#c0703f', '#f0bd8a', '#7a3f22'], Darkness: ['#4a4f78', '#949bcc', '#282b4a'], Metal: ['#8494a6', '#d5e0ea', '#4d5a69'], Dragon: ['#b79a32', '#f0e08c', '#6e5a17'], Fairy: ['#ea77a8', '#ffc7de', '#a13f6d'], Colorless: ['#b9a894', '#f2e7d6', '#756552'] };
@@ -45,7 +37,7 @@ const pal = (() => {
   let x = 2, hop = 0, heart = 0, live = false, box = null;
   const shape = (s, pose, z) => s ? Beast.sculpt(s, pose, z) : { N: egg, W: 14, H: 15, mx: 7, my: 8, hx: 7, hy: 2 };
   function paint(g, X, Y, s, dir, { t = type(), dark = false, z = 1, ...pose } = {}) {
-    const o = shape(s, pose, z), [b, l, d] = TINT[t] || TINT.Water, gold = s === 4, C = { k: '#1a1033', b, l, d, g: gold ? '#ffe27a' : '#7ff0dd', G: gold ? '#d98f2a' : '#2f9f9c', r: '#e23d5b', R: '#97203f', y: '#fff3d6', w: '#fff', m: '#5a1230', t: '#ff8197', e: '#ffe27a' }; if (t === 'Fighting' || t === 'Fire') { C.r = '#3553b8'; C.R = '#1f3078'; } X = Math.round(X); Y = Math.round(Y) - o.H;
+    const o = shape(s, pose, z), [b, l, d] = TINT[t] || TINT.Water, gold = s === 4, C = { k: '#1a1033', b, l, d, g: gold ? '#ffe27a' : '#7ff0dd', G: gold ? '#d98f2a' : '#2f9f9c', r: '#e23d5b', R: '#97203f', y: '#fff3d6', w: '#fff', m: '#5a1230', t: '#ff8197', e: '#ffe27a', a: '#8fdcff' }; if (t === 'Fighting' || t === 'Fire') { C.r = '#3553b8'; C.R = '#1f3078'; } X = Math.round(X); Y = Math.round(Y) - o.H;
     for (let j = 0; j < o.H; j++) for (let i = 0; i < o.W; i++) { const c = o.N[j][i]; if (c === '.') continue; g.fillStyle = dark ? '#fff' : C[c]; g.fillRect(X + (dir > 0 ? i : o.W - 1 - i), Y + j, 1, 1); } return o;
   }
   const now = () => Math.max(stage(points()), mem.get('pal', {}).stage || 0);
@@ -125,66 +117,118 @@ function actor(cv, act) {
     if (act === 'coins' && (go ? t % 2 : t % 6 === 0)) bits.push({ x: Math.random() * 72, y: -2, a: 0, b: 1.3 + Math.random(), l: 46, c: Math.random() < .5 ? '#ffe27a' : '#ffbd3d', coin: 1 });
     if (act === 'yawn') { const k = t % 80; o.mouth = k < 26 ? Math.sin(k / 26 * Math.PI) : 0; o.eye = 'shut'; if (k > 30 && k % 14 === 0) bits.push({ x: mx - 2, y: my - 10, a: -.25, b: -.4, l: 30, z: 1, c: '#1a1033' }); }
     if (act === 'wave') { const k = t % 66; y -= k < 18 ? Math.abs(Math.sin(k * .35)) * 6 : 0; o.eye = k < 34 ? 'happy' : o.eye; o.mouth = k > 18 && k < 34 ? .6 : 0; o.sway = k < 34 ? (k % 4 < 2 ? 2 : -2) : o.sway; }
+    if (act === 'walk') { o.step = 1 + (t >> 1) % 2; y -= t % 4 < 2 ? 1 : 0; }
+    if (act === 'sit') { o.eye = t % 40 < 24 ? 'happy' : 'cool'; o.sway = t % 6 < 3 ? 2 : -2; }
+    if (act === 'want') { o.mouth = .4 + cv.near * .6; o.eye = cv.near > .75 ? 'happy' : 'wide'; y -= cv.near > .4 ? Math.abs(Math.sin(t * .8)) * 5 : 0; o.step = cv.near > .4 ? 1 + t % 2 : 0; if (t % 8 === 0) bits.push({ x: mx, y: my + 3, a: 0, b: .8, l: 14, c: '#bfeaff' }); }
+    if (act === 'dread') { o.eye = 'sad'; o.duck = 3; x += (t % 2 ? 1 : 0) + cv.near * 8; if (t % 7 === 0) bits.push({ x: mx + 3, y: my - 4, a: -.2, b: .9, l: 14, c: '#8fdcff' }); }
     if (act === 'egg') x += t % 22 < 9 ? (t % 2 ? 1 : -1) : 0;
-    g.fillStyle = '#0003'; g.fillRect(Math.round(C - w * .4), GY, Math.round(w * .8), 1); pal.paint(g, x, y, s, -1, o); if (sink) g.clearRect(0, GY, 76, 4);
+    if (act !== 'walk' && act !== 'sit') g.fillStyle = '#0003', g.fillRect(Math.round(C - w * .4), GY, Math.round(w * .8), 1); pal.paint(g, x, y, s, -1, o); if (sink) g.clearRect(0, GY, 76, 4);
     for (let i = bits.length; i--;) { const b = bits[i]; b.x += b.a; b.y += b.b; if (b.f) b.b += b.f; if (--b.l < 0 || b.y > GY) { bits.splice(i, 1); continue; } if (b.heart) { for (const [p, q, n] of [[0, 0, 2], [3, 0, 2], [0, 1, 5], [1, 2, 3], [2, 3, 1]]) B(b.c, b.x + p, b.y + q, n, 1); } else if (b.z) { B(b.c, b.x, b.y, 5, 1); B(b.c, b.x + 3, b.y + 1, 1, 1); B(b.c, b.x + 2, b.y + 2, 1, 1); B(b.c, b.x + 1, b.y + 3, 1, 1); B(b.c, b.x, b.y + 4, 5, 1); } else if (b.coin) { B('#a4662a', b.x - 1, b.y, 6, 4); B(b.c, b.x, b.y - 1, 4, 6); B('#fff3a8', b.x + 1, b.y, 1, 3); } else B(b.c, b.x, b.y, b.n || 2, b.n || 2); }
   };
 }
 
 /* ---------- feeding: the card flies in, four bites, one burp ---------- */
 const TASTE = { Fire: ['Spicy!', '#ff9a3d'], Water: ['Refreshing!', '#6cc4ff'], Grass: ['Tastes like salad.', '#8fd45a'], Lightning: ['It tingles!', '#ffe03d'], Psychic: ['I can taste colors.', '#f0b6f2'], Fighting: ['It fought back!', '#f0bd8a'], Darkness: ['Mmm. Licorice.', '#7f5fb0'], Metal: ['Crunchy!', '#d5e0ea'], Dragon: ['A royal meal.', '#f0e08c'], Fairy: ['So sweet!', '#ffc7de'], Colorless: ['Needs salt.', '#f2e7d6'], Trainer: ['Sorry, coach.', '#9fd0ff'], Energy: ['Wide awake now!', '#fff6b0'] };
+const sadAbout = c => c.type && c.type === pal.type() ? 'kin' : price(c) != null && price(c) < 1 ? 'cheap' : '';
+const SAD = { kin: [['But... that is family!', 'Not my cousin!', 'We grew up together!'], ['I will never forget you.', 'Tastes like home. Sadly.', 'Tell nobody about this.']], cheap: [['Is that all?', 'This? Really?', 'I was promised a holo.'], ['Tastes like cardboard.', 'Zero stars.', 'I am still hungry.']] };
 function feast(c, eatenUp) {
   return new Promise(async done => {
-    const el = $('gift'), cv = el.querySelector('canvas'), g = cv.getContext('2d'), Z = 3; el.hidden = false; el.classList.remove('out'); const W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), h2 = el.querySelector('h2'), p = el.querySelector('p'), v = price(c), hue = c.hue ?? 265, [line, col] = TASTE[c.type] || TASTE.Colorless; h2.textContent = 'Snack time!'; p.textContent = c.name;
+    const el = $('gift'), cv = el.querySelector('canvas'), g = cv.getContext('2d'), Z = 3; el.hidden = false; el.classList.remove('out'); const W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), h2 = el.querySelector('h2'), p = el.querySelector('p'), v = price(c), hue = c.hue ?? 265, [line, col] = TASTE[c.type] || TASTE.Colorless, sad = sadAbout(c), any = L => L[Math.random() * L.length | 0]; h2.textContent = 'Snack time!'; p.textContent = c.name;
     /* the card as a small picture that bites are cut out of */
     const cw = Math.round(Math.min(W * .4, H * .2)), ch = Math.round(cw * 88 / 63), card = canvas(cw, ch), q = card.getContext('2d'); q.fillStyle = '#fff3d6'; q.fillRect(0, 0, cw, ch);
     const u = pic(c, 1); if (u) { const im = new Image(); im.src = u; try { await im.decode(); q.imageSmoothingQuality = 'high'; q.drawImage(smaller(toCv(im), cw), 1, 1, cw - 2, ch - 2); } catch {} } q.fillStyle = '#1a1033'; for (const [a, b, d, e] of [[0, 0, cw, 1], [0, ch - 1, cw, 1], [0, 0, 1, ch], [cw - 1, 0, 1, ch]]) q.fillRect(a, b, d, e);
-    const s = pal.now(), ZZ = s === 1 ? 2.1 : s === 2 ? 1.75 : 1.5, body = pal.shape(s, {}, ZZ), gy = Math.round(H * .8), rest = Math.round(W * .66 - body.W / 2 + 6), bites = [], bits = []; let f = 0, last = 0, on = true, eaten = 0, full = 0; const still2 = still.matches;
-    const crunch = () => { beep([[190, 0, .05], [120, .05, .05], [240, .1, .04], [90, .13, .06]], .06, 'sawtooth', .06); navigator.vibrate?.(30); };
+    const s = pal.now(), ZZ = s === 1 ? 2.1 : s === 2 ? 1.75 : 1.5, body = pal.shape(s, {}, ZZ), gy = Math.round(H * .8), rest = Math.round(W * .66 - body.W / 2 + 6), bits = []; let f = 0, last = 0, on = true, eaten = 0, full = 0, bx = rest, dir = -1; const calm2 = still.matches;
+    const crunch = () => { beep(sad ? [[170, 0, .07], [110, .07, .08]] : [[190, 0, .05], [120, .05, .05], [240, .1, .04], [90, .13, .06]], .06, 'sawtooth', .05); navigator.vibrate?.(30); };
     const bite = (x, y, r) => { q.globalCompositeOperation = 'destination-out'; for (const [a, b, d] of [[0, 0, 1], [-.3, -.85, .5], [-.55, .1, .55], [-.25, .9, .5]]) { q.beginPath(); q.arc(x + a * r, y + b * r, r * d, 0, 7); q.fill(); } q.globalCompositeOperation = 'source-over'; };
     const fin = () => { if (!on) return; on = false; el.onclick = null; eatenUp(); el.classList.add('out'); setTimeout(() => { el.hidden = true; el.classList.remove('out'); done(); }, 380); }; el.onclick = () => { if (f > 8) fin(); };
     beep([[330, 0], [392, .1], [494, .2], [659, .3]], .1, 'triangle', .07);
-    const T0 = 24, STEP = 14, T1 = T0 + STEP * 4;
+    /* the card tries to get away first. A sad buddy looks away instead, and the card comes to him */
+    const IN = 16, T0 = IN + (calm2 ? 6 : sad ? 38 : 50), STEP = sad ? 15 : 13, T1 = T0 + STEP * 4, hold = [Math.round(W * .24 - cw / 2), gy - body.H + body.my - ch * .5], hi = Math.round(H * .3), WAY = [hold, [W * .62 - cw / 2, hi], [W * .16 - cw / 2, hi + 26], [W * .84 - cw / 2, hi + 8], [W * .4 - cw / 2, hi - 8], hold];
     (function loop(t) {
-      if (!on) return; requestAnimationFrame(loop); if (t - last < 45) return; last = t; f++;
-      g.fillStyle = `hsl(${hue} 45% 20%)`; g.fillRect(0, 0, W, H); g.fillStyle = `hsl(${hue} 48% 26%)`; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + (still2 ? 0 : f * .012); g.beginPath(); g.moveTo(W / 2, gy - 40); g.lineTo(W / 2 + Math.cos(a) * 400, gy - 40 + Math.sin(a) * 400); g.lineTo(W / 2 + Math.cos(a + .26) * 400, gy - 40 + Math.sin(a + .26) * 400); g.fill(); }
-      g.fillStyle = '#1a1033'; g.fillRect(0, gy, W, H); g.fillStyle = `hsl(${hue} 50% 34%)`; g.fillRect(0, gy, W, 2);
-      const o = { eye: 'wide', sway: (f >> 1) % 3 - 1, step: 0, mouth: 0, duck: 0, full, z: ZZ }; let x = rest, y = gy; const hold = [Math.round(W * .24 - cw / 2), gy - body.H + body.my - ch * .5];
-      let cx = hold[0], cy = hold[1]; if (f < T0) { const k = Math.min(1, f / 14); cy = -ch + (hold[1] + ch) * (1 - (1 - k) ** 3); if (f > 12) { o.mouth = .3 + (f % 6 < 3 ? .2 : 0); o.duck = 3; if (f % 7 === 0) bits.push({ x: rest + body.W - body.mx, y: gy - body.H + body.my + 6, a: 0, b: .8, c: '#bfeaff', l: 16, n: 2 }); } else y -= f % 6 < 3 ? 3 : 0; }
-      else if (f < T1) {
-        const n = Math.floor((f - T0) / STEP), k = (f - T0) % STEP, reach = rest + body.W - body.mx - (hold[0] + cw * (1 - n * .25)) + cw * .13, lunge = k < 4 ? k / 4 : k < 7 ? 1 : k < 11 ? 1 - (k - 7) / 4 : 0; x -= reach * lunge; o.step = lunge > 0 && lunge < 1 ? 1 : 0; o.mouth = k < 5 ? Math.min(1, k / 3) : k < 11 ? 0 : k % 4 < 2 ? .35 : 0; o.eye = k < 5 ? 'cool' : 'happy';
-        if (k === 5 && eaten === n) { eaten++; const by = ch * [.42, .66, .3, .5][n], bx = cw * (1 - n * .25); bite(bx, by, cw * .3); if (n > 0) for (const m of [.12, .5, .88]) bite(cw * (1.06 - n * .25), ch * m, cw * .26); if (n === 3) q.clearRect(0, 0, cw, ch); crunch(); full += .55; for (let i = 0; i < 26; i++) bits.push({ x: hold[0] + bx - cw * .2, y: hold[1] + by, a: (Math.random() - .5) * 3.6, b: -Math.random() * 2.6, f: .22, c: [`hsl(${hue} 80% 60%)`, '#fff3d6', '#ffe27a', `hsl(${hue} 70% 40%)`][i % 4], l: 40, n: 1 + i % 3 }); }
-        if (k >= 5 && k < 8) { cx += k % 2 ? 2 : -2; }
+      if (!on) return; requestAnimationFrame(loop); if (t - last < 45) return; last = t; f++; const S = sad ? 14 : 48;
+      g.fillStyle = `hsl(${hue} ${S}% 20%)`; g.fillRect(0, 0, W, H); g.fillStyle = `hsl(${hue} ${S}% 26%)`; if (!sad) for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + (calm2 ? 0 : f * .012); g.beginPath(); g.moveTo(W / 2, gy - 40); g.lineTo(W / 2 + Math.cos(a) * 400, gy - 40 + Math.sin(a) * 400); g.lineTo(W / 2 + Math.cos(a + .26) * 400, gy - 40 + Math.sin(a + .26) * 400); g.fill(); }
+      g.fillStyle = '#1a1033'; g.fillRect(0, gy, W, H); g.fillStyle = `hsl(${hue} ${S}% 34%)`; g.fillRect(0, gy, W, 2);
+      const o = { eye: 'wide', sway: (f >> 1) % 3 - 1, step: 0, mouth: 0, duck: 0, full, z: ZZ }; let x = rest, y = gy, cx = hold[0], cy = hold[1], ca = 0; const mouthAt = d => [x + (d < 0 ? body.W - body.mx : body.mx), gy - body.H + body.my], tear = () => { const [a, b] = mouthAt(dir); bits.push({ x: a + (dir < 0 ? 7 : -7), y: b - 7, a: dir * .5, b: -.4, f: .16, c: '#8fdcff', l: 26, n: 2 }); };
+      if (f < IN) { const k = Math.min(1, f / 13); cy = -ch + (hold[1] + ch) * (1 - (1 - k) ** 3); y -= sad ? 0 : f % 6 < 3 ? 3 : 0; dir = -1; }
+      else if (f < T0) {
+        const k = f - IN; if (sad) {
+          if (k === 1) { h2.textContent = any(SAD[sad][0]); beep([[330, 0, .18], [294, .2, .18], [262, .4, .3]], .2, 'triangle', .07); } o.eye = 'sad'; o.duck = 4; dir = k > 7 && k < 27 ? 1 : -1; x += (k > 7 ? Math.min(k - 7, 8) : 0) + (k > 27 ? -Math.min(8, k - 27) : 0); o.step = k > 7 && k < 15 ? 1 + k % 2 : 0; if (k > 4 && k % 5 === 0) tear(); if (k > 12 && k < 30) cx += Math.sin((k - 12) * .7) * 5 + Math.min(9, k - 12); if (k >= 30) cx += Math.max(0, 9 - (k - 30) * 2);
+        } else if (!calm2) {
+          const n = T0 - IN, z = k / n * (WAY.length - 1), i = Math.min(WAY.length - 2, z | 0), m = z - i, e = m * m * (3 - 2 * m), A = WAY[i], B = WAY[i + 1]; cx = A[0] + (B[0] - A[0]) * e; cy = A[1] + (B[1] - A[1]) * e - Math.sin(m * Math.PI) * 10; ca = i < WAY.length - 2 ? (B[0] - A[0]) / W * .7 * Math.sin(m * Math.PI) + Math.sin(k * .9) * .06 : 0; const goal = i < WAY.length - 2 ? Math.max(-6, Math.min(W - body.W + 6, cx + cw / 2 - body.W / 2)) : rest, dx = goal - bx; if (i < WAY.length - 2) dir = cx + cw / 2 < bx + body.W / 2 ? -1 : 1; else dir = -1; bx += Math.max(-11, Math.min(11, dx * (i < WAY.length - 2 ? .3 : .45))); x = k > n - 3 ? rest : bx; o.step = 1 + k % 2; const leap = m > .35 && m < .95 && i > 0 && i < WAY.length - 1 ? Math.sin((m - .35) / .6 * Math.PI) : 0; y -= leap * 46; o.mouth = leap > .3 ? (k % 4 < 3 ? 1 : 0) : .3; if (k === 2) { h2.textContent = 'Come back here!'; } if (leap > .9 && k % 3 === 0) beep([[500 + i * 90, 0, .05]], .05, 'square', .03); if (k % 2) bits.push({ x: cx + cw / 2, y: cy + ch, a: 0, b: .5, c: ['#fff', col, '#ffe27a'][k % 3], l: 9, n: 2 }); if (k === n - 1) { h2.textContent = 'Got you!'; crunch(); }
+        }
+      } else if (f < T1) {
+        const n = Math.floor((f - T0) / STEP), k = (f - T0) % STEP; dir = -1; const reach = rest + body.W - body.mx - (hold[0] + cw * (1 - n * .25)) + cw * .13, lunge = k < 4 ? k / 4 : k < 7 ? 1 : k < 11 ? 1 - (k - 7) / 4 : 0; x -= reach * lunge; o.step = lunge > 0 && lunge < 1 ? 1 : 0; o.mouth = k < 5 ? Math.min(1, k / 3) * (sad ? .6 : 1) : k < 11 ? 0 : k % 4 < 2 ? .35 : 0; o.eye = sad ? 'sad' : k < 5 ? 'cool' : 'happy'; if (sad) { o.duck = 2; if (k % 4 === 0) tear(); }
+        if (k === 5 && eaten === n) { eaten++; const by = ch * [.42, .66, .3, .5][n], X = cw * (1 - n * .25); bite(X, by, cw * .3); if (n > 0) for (const m of [.12, .5, .88]) bite(cw * (1.06 - n * .25), ch * m, cw * .26); if (n === 3) q.clearRect(0, 0, cw, ch); crunch(); full += sad ? .2 : .55; for (let i = 0; i < 26; i++) bits.push({ x: hold[0] + X - cw * .2, y: hold[1] + by, a: (Math.random() - .5) * 3.6, b: -Math.random() * 2.6, f: .22, c: [`hsl(${hue} 80% 60%)`, '#fff3d6', '#ffe27a', `hsl(${hue} 70% 40%)`][i % 4], l: 40, n: 1 + i % 3 }); }
+        if (k >= 5 && k < 8) cx += k % 2 ? 2 : -2;
       } else {
-        const k = f - T1; o.eye = k < 16 ? 'happy' : k < 30 ? 'wide' : 'happy'; o.mouth = k < 16 ? (k % 6 < 3 ? .35 : 0) : k < 30 ? 1 : 0;
-        if (k === 16) { beep([[130, 0, .3], [98, .12, .35]], .3, 'sawtooth', .07); h2.textContent = 'BUUURP!'; p.textContent = v >= 50 ? `That was ${money(v)}!` : line; }
-        if (k > 15 && k < 30) for (let i = 0; i < 3; i++) bits.push({ x: x + body.W - body.mx - 2, y: gy - body.H + body.my, a: -1.6 - Math.random() * 2.2, b: (Math.random() - .6) * 1.7, c: [col, '#fff', col][i], l: 18, n: 2 + (Math.random() * 3 | 0) }); if (k > 30) y -= Math.abs(Math.sin((k - 30) * .3)) * (k < 52 ? 6 : 0); if (k > 48) return fin();
+        const k = f - T1; if (sad) {
+          /* no burp today: a small rain cloud */
+          o.eye = 'sad'; o.duck = 4; o.sway = 0; if (k === 6) { h2.textContent = '*sniff*'; p.textContent = any(SAD[sad][1]); beep([[262, 0, .2], [247, .22, .2], [220, .44, .4]], .2, 'triangle', .07); } if (k % 6 === 0) tear(); const X = Math.round(x + body.W * .3), Y = Math.round(gy - body.H - 26 + Math.min(0, k * 3 - 30)); g.fillStyle = '#8d8aa3'; g.fillRect(X, Y, 44, 9); g.fillRect(X + 7, Y - 5, 28, 6); g.fillStyle = '#c4c2d6'; g.fillRect(X + 9, Y - 5, 14, 3); g.fillRect(X + 2, Y, 12, 3); if (k > 8) for (let i = 0; i < 9; i++) { g.fillStyle = '#8fdcff'; g.fillRect(X + 2 + i * 5, Y + 11 + (k * 5 + i * 13) % (body.H + 14), 1, 4); } if (k > 48) return fin();
+        } else {
+          o.eye = k < 14 ? 'happy' : k < 28 ? 'wide' : 'happy'; o.mouth = k < 14 ? (k % 6 < 3 ? .35 : 0) : k < 28 ? 1 : 0; if (k === 14) { beep([[130, 0, .3], [98, .12, .35]], .3, 'sawtooth', .07); h2.textContent = 'BUUURP!'; p.textContent = v >= 50 ? `That was ${money(v)}!` : line; }
+          if (k > 13 && k < 28) for (let i = 0; i < 3; i++) bits.push({ x: x + body.W - body.mx - 2, y: gy - body.H + body.my, a: -1.6 - Math.random() * 2.2, b: (Math.random() - .6) * 1.7, c: [col, '#fff', col][i], l: 18, n: 2 + (Math.random() * 3 | 0) }); if (k > 28) y -= Math.abs(Math.sin((k - 28) * .3)) * 6; if (k > 44) return fin();
+        }
       }
-      if (eaten < 4) g.drawImage(card, Math.round(cx), Math.round(cy + (f >= T0 ? 0 : Math.sin(f * .3) * 2))); g.fillStyle = '#0006'; g.fillRect(Math.round(x + body.W * .12), gy + 1, Math.round(body.W * .7), 2); pal.paint(g, x, y, s, -1, o);
+      g.fillStyle = '#0006'; g.fillRect(Math.round(x + body.W * .12), gy + 1, Math.round(body.W * .7), 2); const front = f < IN || f >= T0 || sad; if (!front) pal.paint(g, x, y, s, dir, o);
+      if (eaten < 4) { g.save(); g.translate(Math.round(cx + cw / 2), Math.round(cy + ch / 2)); if (ca) g.rotate(ca); g.drawImage(card, -Math.round(cw / 2), -Math.round(ch / 2)); g.restore(); } if (front) pal.paint(g, x, y, s, dir, o);
       for (let i = bits.length; i--;) { const b = bits[i]; b.x += b.a; b.y += b.b; if (b.f) b.b += b.f; if (b.y > gy - 1) { b.y = gy - 1; b.a *= .6; b.b = 0; } if (--b.l < 0) { bits.splice(i, 1); continue; } g.fillStyle = b.c; g.fillRect(Math.round(b.x), Math.round(b.y), b.n, b.n); }
     })(performance.now());
   });
 }
 
 (() => {
-  const cv = document.createElement('canvas'), g = cv.getContext('2d'); let P = [], who = null, f = 0, last = 0, tx = 0, ty = 0, x = 0, y = 0, seen = 0, boost = 0, zero = null, turn = 0, goal = 0, play = null, say = 0; cv.width = 90; cv.height = 126;
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'); let P = [], who = null, f = 0, last = 0, tx = 0, ty = 0, x = 0, y = 0, seen = 0, boost = 0, zero = null, turn = 0, goal = 0, play = null, say = 0, D = null, R = null, moved = 0; cv.width = 90; cv.height = 126;
   const tilt = e => { if (e.gamma == null) return; if (!zero) zero = { b: e.beta, g: e.gamma }; zero.b += (e.beta - zero.b) * .01; zero.g += (e.gamma - zero.g) * .01; tx = Math.max(-1, Math.min(1, (e.gamma - zero.g) / 22)); ty = Math.max(-1, Math.min(1, (e.beta - zero.b) / 22)); seen = performance.now(); }; addEventListener('deviceorientation', tilt);
   $('strip').addEventListener('pointermove', e => { const l = e.target.closest?.('.live'); if (!l || e.pointerType === 'touch') return; const b = l.getBoundingClientRect(); tx = (e.clientX - b.left) / b.width * 2 - 1; ty = (e.clientY - b.top) / b.height * 2 - 1; seen = performance.now(); });
   const add = burst => { const a = AIR[who.type] || AIR.Colorless; return { x: 12 + Math.random() * 66, y: burst ? 63 : a.vy < 0 ? 126 : a.vy > 0 ? -2 : 8 + Math.random() * 110, p: Math.random() * 6, v: .5 + Math.random(), l: 1, c: a.c[Math.random() * a.c.length | 0], bx: burst ? (Math.random() - .5) * 5 : 0, by: burst ? (Math.random() - .6) * 5 : 0, s: 1 + (Math.random() * (a.big || 1.6) | 0) }; };
   const SONG = { Fire: [[196, 0], [294, .06], [440, .12]], Water: [[880, 0], [660, .08], [990, .16]], Lightning: [[1400, 0, .04], [300, .05, .04], [1600, .1, .05]], Grass: [[523, 0], [659, .09], [784, .18]], Psychic: [[466, 0, .2], [622, .1, .2], [932, .2, .25]], Darkness: [[147, 0, .25], [139, .14, .3]] };
   function react(l, next) {
     const m = l.closest('.pg')?.querySelector('.mate'); if (!m || !mem.get('pal', {}).show && mem.get('pal', {}).show !== undefined) { if (m) m.hidden = true; play = null; return; } m.hidden = false;
-    let mood = moodOf(who); if (next && mood === who.type && who.type === pal.type() && Math.random() < .4) mood = 'same'; const [act, lines] = MOOD[mood]; m.querySelector('b').textContent = who.qty > 2 && next && Math.random() < .5 ? `${who.qty} of them? Sharing is caring.` : lines[Math.random() * lines.length | 0]; m.classList.remove('on'); void m.offsetWidth; m.classList.add('on'); say = performance.now() + 4200; play = { m, go: actor(m.querySelector('canvas'), act) };
+    let mood = moodOf(who); if (next && mood === who.type && who.type === pal.type() && Math.random() < .4) mood = 'same'; const [act, lines] = MOOD[mood]; m.querySelector('b').textContent = who.qty > 2 && next && Math.random() < .5 ? `${who.qty} of them? Sharing is caring.` : lines[Math.random() * lines.length | 0]; m.classList.remove('on'); void m.offsetWidth; m.classList.add('on'); say = performance.now() + 4200; if (R && R.on && next) { R.stop = performance.now() + 2400; return; } R = { at: performance.now() + 6200 }; m.querySelector('canvas').style.transform = ''; m.querySelector('b').style.translate = ''; play = { m, go: actor(m.querySelector('canvas'), act) };
+  }
+  /* ---- he walks all the way around the card, on its edge ---- */
+  const edge = (B, d) => { const { x, y, w, h } = B, c = 26, L = 2 * (w + h); d = (d % L + L) % L; /* up the right side, left along the top, down the left side, back under the card */
+    const at = [[h, 90, () => [x + w, y + h - d]], [w, 0, () => [x + w - (d - h), y]], [h, -90, () => [x, y + d - h - w]], [w, -180, () => [x + d - 2 * h - w, y + h]]]; let s = 0; for (let i = 0; i < 4; i++) { const [n, a, p] = at[i]; if (d < s + n || i === 3) { const u = d - s, r = u < c && i ? 45 * (1 - u / c) : n - u < c && i < 3 ? -45 * (1 - (n - u) / c) : 0; return [...p(), a + r]; } s += n; } };
+  function roam(t) {
+    if (!play || still.matches || !pal.now() || D) return; const m = play.m, k = m.querySelector('canvas'), b = m.querySelector('b'); if (!R) return;
+    if (!R.on) { if (t < R.at || !who || $('strip').children[cur]?.scrollTop > 60) return; const l = m.closest('.pg').querySelector('.live'), q = l.getBoundingClientRect(), a = m.getBoundingClientRect(); R = { on: 1, t0: t, d: 0, last: t, B: { x: q.left - a.left - 76, y: q.top - a.top - 106, w: l.offsetWidth, h: l.offsetHeight }, stop: 0, nap: 0 }; m.classList.remove('on'); play.go = actor(k, 'walk'); }
+    const dt = Math.min(60, t - R.last), B = R.B, L = 2 * (B.w + B.h), z = Math.min(.82, 23.5 / pal.shape(pal.now(), {}, 1).H); R.last = t; const [sx, sy, sa] = edge(B, 30);
+    if (t - R.t0 < 520) { const u = (t - R.t0) / 520; R.d = 30; k.style.transform = `translate(${sx * u}px,${sy * u - Math.sin(u * Math.PI) * 46}px) rotate(${sa * u}deg) scale(${1 - (1 - z) * u})`; return; }
+    if (R.end) { const u = Math.min(1, (t - R.end) / 480), [x, y, a] = R.from; k.style.transform = `translate(${x * (1 - u)}px,${y * (1 - u) - Math.sin(u * Math.PI) * 40}px) rotate(${a * (1 - u)}deg) scale(${z + (1 - z) * u})`; if (u === 1) react(m.closest('.pg').querySelector('.live')); return; }
+    if (t < R.stop) { if (!R.sit) { R.sit = 1; play.go = actor(k, 'sit'); } } else { if (R.sit) { R.sit = 0; play.go = actor(k, 'walk'); } R.d += dt * .062; if (!R.nap && R.d > B.h + B.w * .5) { R.nap = 1; R.stop = t + 3200; const T = ['Nice view up here.', 'King of the card!', 'I can see your house.', 'Do not tilt it. Please.']; b.textContent = T[Math.random() * 4 | 0]; m.classList.add('on'); say = t + 2800; } }
+    const [x, y, a] = edge(B, R.d); k.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${a.toFixed(1)}deg) scale(${z})`; const r = m.offsetLeft + m.offsetWidth; b.style.translate = `${Math.max(x + 20, 226 - r).toFixed(0)}px ${(a === 0 ? y + 34 : y - 6).toFixed(0)}px`;
+    if (R.d > L - 40) { R.end = t; R.from = [x, y, a]; }
+  }
+  /* ---- pick a card up, swing it, throw it, or drop it on the buddy ---- */
+  const S = $('strip'); S.addEventListener('dragstart', e => e.preventDefault());
+  S.addEventListener('pointerdown', e => { const l = e.target.closest('.live'); if (!l || D || !who || !e.isPrimary || e.button > 0) return; const b = l.getBoundingClientRect(); D = { l, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, gx: (e.clientX - b.left - b.width / 2) / b.width, gy: (e.clientY - b.top - b.height / 2) / b.height, t: performance.now(), held: 1, m: null }; moved = 0; try { l.setPointerCapture(e.pointerId); } catch {} });
+  S.addEventListener('pointermove', e => {
+    if (!D?.held || e.pointerId !== D.id) return; const x = e.clientX - D.x0, y = e.clientY - D.y0, t = performance.now(), dt = Math.max(4, t - D.t); if (!moved && Math.hypot(x, y) < 9) return;
+    if (!moved) { moved = 1; D.l.classList.add('up'); const m = D.l.closest('.pg').querySelector('.mate'); if (m && !m.hidden && pal.now()) { const k = m.querySelector('canvas'); k.style.transform = ''; m.querySelector('b').style.translate = ''; k.near = 0; const sad = sadAbout(who); m.querySelector('b').textContent = sad ? 'Please do not...' : 'Is that for me?'; m.classList.add('on', 'front'); say = t + 2200; play = { m, go: actor(k, sad ? 'dread' : 'want') }; R = null; D.m = m; } beep([[520, 0, .04]], .04, 'triangle', .04); }
+    const vx = (x - D.x) / dt, vy = (y - D.y) / dt; D.vx += (vx - D.vx) * .4; D.vy += (vy - D.vy) * .4; D.va += ((x - D.x) * -D.gy + (y - D.y) * D.gx) * .16; D.x = x; D.y = y; D.t = t;
+    if (D.m) { const q = D.m.getBoundingClientRect(), d = Math.hypot(e.clientX - (q.left + 70), e.clientY - (q.top + 70)); D.m.querySelector('canvas').near = Math.max(0, Math.min(1, 1.25 - d / 220)); const o = d < 62; if (o !== D.over) { D.over = o; D.l.classList.toggle('bait', o); D.m.querySelector('b').textContent = o ? 'Let go!' : sadAbout(who) ? 'Please do not...' : 'Is that for me?'; } say = t + 1500; }
+  });
+  const drop = e => {
+    if (!D?.held || e.pointerId !== D.id) return; D.held = 0; if (!moved) { D = null; return; } setTimeout(() => { moved = 0; }, 60); const c = who, d = D; d.l.classList.remove('up', 'bait'); d.m?.classList.remove('front'); if (performance.now() - d.t > 90) d.vx = d.vy = 0;
+    if (e.type === 'pointerup' && d.over && d.m) { D = null; d.l.style.transform = ''; feed(c); return; }
+    const far = Math.abs(d.x) > S.clientWidth * .3 || Math.abs(d.vx) > .55 && Math.abs(d.x) > 30, i = cur - Math.sign(d.x); if (e.type === 'pointerup' && far && Math.abs(d.x) > Math.abs(d.y) * 1.1 && vl[i] && (d.vx === 0 || Math.sign(d.vx) === Math.sign(d.x))) { S.scrollTo({ left: i * S.clientWidth, behavior: 'smooth' }); beep([[700, 0, .04], [900, .04, .04]], .04, 'triangle', .04); }
+    if (d.m && who === c) setTimeout(() => { if (who === c && !D?.held) react(d.l); }, 650);
+  };
+  S.addEventListener('pointerup', drop); S.addEventListener('pointercancel', drop);
+  function swing() {
+    if (!D) return; const d = D; d.va += -d.a * .09; d.va *= .86; d.a = Math.max(-38, Math.min(38, d.a + d.va)); if (!d.held) { d.vx += -d.x * .0011; d.vy += -d.y * .0011; d.vx *= .87; d.vy *= .87; d.x += d.vx * 16; d.y += d.vy * 16; if (Math.hypot(d.x, d.y) < .6 && Math.abs(d.a) < .3 && Math.hypot(d.vx, d.vy) < .02) { d.l.style.transform = ''; D = null; return; } }
+    if (moved || !d.held) d.l.style.transform = `translate(${d.x.toFixed(1)}px,${d.y.toFixed(1)}px) rotate(${d.a.toFixed(2)}deg)${d.held ? ' scale(' + (d.over ? .62 : 1.05) + ')' : ''}`;
+    if (d.held && moved) { tx = Math.max(-1, Math.min(1, d.vx * .9)); ty = Math.max(-1, Math.min(1, d.vy * .9)); seen = performance.now(); d.vx *= .93; d.vy *= .93; }
   }
   $('strip').addEventListener('click', e => {
-    if (!who) return; const m = e.target.closest('.mate'); if (m) { react(m, true); beep([[880, 0, .06], [1175, .07, .08]], .1, 'triangle', .07); return; }
+    if (!who || moved) return; const m = e.target.closest('.mate'); if (m) { react(m, true); beep([[880, 0, .06], [1175, .07, .08]], .1, 'triangle', .07); return; }
     const l = e.target.closest('.live'); if (!l) return; scene.motion?.(); try { if (self.DeviceOrientationEvent?.requestPermission) DeviceOrientationEvent.requestPermission().catch(() => {}); } catch {}
     /* a tap turns the card over, with a jump and a burst of its element */
     zero = null; goal += 180; if (still.matches) turn = goal; else { for (let i = 0; i < 46; i++) P.push(add(true)); boost = 30; } beep(SONG[who.type] || [[392, 0], [587, .08], [784, .16]], .13, who.type === 'Lightning' ? 'square' : 'triangle', .07); navigator.vibrate?.(25);
   });
   (function loop(t) {
-    requestAnimationFrame(loop); if ($('view').hidden) { who = null; play = null; return; } if (!$('crop').hidden) return; const c = vl[cur], pg = $('strip').children[cur], l = pg?.querySelector('.live'); if (!c || !l) return;
-    if (who !== c) { const first = !who; who = c; P = []; goal = 0; turn = still.matches ? 0 : first ? -200 : 0; if (c.cid && c.type === undefined) once('/cards/' + encodeURIComponent(c.cid)).then(d => { c.type = d.types?.[0] || d.category || ''; put(c); }).catch(() => {}); setTimeout(() => { if (who === c && l.isConnected) react(l); }, first ? 750 : 380); }
+    requestAnimationFrame(loop); if ($('view').hidden) { who = null; play = null; D = null; R = null; return; } if (!$('crop').hidden) return; const c = vl[cur], pg = $('strip').children[cur], l = pg?.querySelector('.live'); if (!c || !l) return;
+    swing(); if (R?.on && play && !play.m.isConnected) R = null; roam(t); if (who !== c) { if (D && !D.held) { D.l.style.transform = ''; D = null; } if (play) { const k = play.m.querySelector('canvas'); k.style.transform = ''; } R = null; const first = !who; who = c; P = []; goal = 0; turn = still.matches ? 0 : first ? -200 : 0; if (c.cid && c.type === undefined) once('/cards/' + encodeURIComponent(c.cid)).then(d => { c.type = d.types?.[0] || d.category || ''; put(c); }).catch(() => {}); setTimeout(() => { if (who === c && l.isConnected) react(l); }, first ? 750 : 380); }
     if (cv.parentNode !== l) l.append(cv); if (play && !play.m.isConnected) react(l); if (say && t > say) { say = 0; for (const m of $('strip').querySelectorAll('.mate.on')) m.classList.remove('on'); }
     turn += (goal - turn) * .13; if (Math.abs(goal - turn) < .3) turn = goal; const spin = Math.abs(goal - turn), W = $('strip').clientWidth, sl = $('strip').scrollLeft;
     /* swiping turns the cards like pages */

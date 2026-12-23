@@ -63,6 +63,7 @@ function applyCard(c, d) {
   c.prices = pr; c.at = Date.now();
   /* 1st Edition is rare and pricey, so it is only used when picked by hand */
   if (!pr[c.fin]) { const K = Object.keys(pr), std = K.filter(k => !/1st|first/i.test(k)), ok = std.length ? std : K; c.fin = ok.find(k => num(pr[k].marketPrice)) || ok[0] || ''; }
+  fun.note(c); fun.euro(c, d);
 }
 async function refresh(force) {
   const old = cards.filter(c => c.cid && (force || Date.now() - (c.at || 0) > DAY));
@@ -438,7 +439,7 @@ function draw() {
   const q = norm($('q').value), s = $('so').value, cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
   const n = cards.reduce((a, c) => a + c.qty, 0), v = cards.reduce((a, c) => a + c.qty * (price(c) || 0), 0);
   $('cnt').textContent = `${n.toLocaleString('en-US')} ${n === 1 ? 'card' : 'cards'}`; $('lvl').textContent = Math.floor(n / 10) + 1; $('xp').innerHTML = Array.from({ length: 10 }, (_, i) => `<i${i < n % 10 ? ' class="on"' : ''}></i>`).join(''); $('xp').setAttribute('aria-label', `${10 - n % 10} more cards to the next level`); $('sum').textContent = v ? money(v) : '$0';
-  $('find').hidden = !cards.length && !q;
+  $('find').hidden = !cards.length && !q; $('trio').hidden = !cards.length;
   list = cards.filter(c => !q || norm(c.name + c.set + c.no).includes(q)).sort({ new: (a, b) => b.added - a.added, val: (a, b) => (price(b) || 0) - (price(a) || 0), name: (a, b) => cmp(a.name, b.name), set: (a, b) => cmp(a.set, b.set) || cmp(a.no, b.no) }[s]);
   const top = new Set(cards.filter(c => price(c) >= 5).sort((a, b) => price(b) - price(a)).slice(0, Math.max(1, Math.ceil(cards.length / 8))));
   const w = innerWidth, per = w < 560 ? 3 : w < 860 ? 5 : 7; $('main').style.setProperty('--n', per);
@@ -450,7 +451,7 @@ function draw() {
     const L = list.slice(r * per, r * per + per);
     h += `<section class="shelf"><div class="row">${L.map(c => { const u = pic(c); return `<button class="cd${u ? '' : ' txt'}${top.has(c) ? ' top' : ''}${fresh.has(c.id) ? ' new' : ''}" data-id="${esc(c.id)}" aria-label="${esc(c.name)}">${u ? `<img src="${u}" alt="" loading="lazy">` : esc(c.name)}</button>`; }).join('')}${L.length ? '' : '<span class="gap"></span>'.repeat(per)}</div><div class="rail">${L.map(c => { const p = price(c); return `<span class="tag${top.has(c) ? ' up' : ''}"><i>${c.qty > 1 ? 'x' + c.qty : esc(c.no)}</i><b>${p == null ? '?' : p >= 100 ? '$' + Math.round(p).toLocaleString('en-US') : money(p)}</b></span>`; }).join('')}</div></section>`;
   }
-  $('main').innerHTML = h; extras.note(v, n);
+  $('main').innerHTML = h; extras.note(v, n); if (cards.length) fun.check();
   if ($('cam').hidden) fresh.clear();
 }
 $('main').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openView(b.dataset.id); };
@@ -468,6 +469,7 @@ const page = c => {
   ${V.length > 1 ? line('Finish', `<select data-a="fin" aria-label="Finish">${V.map(k => `<option value="${esc(k)}"${k === c.fin ? ' selected' : ''}>${esc(finName(k))}</option>`).join('')}</select>`) : ''}
   ${v && num(v.lowPrice) ? line('Lowest listing', `<b>${money(v.lowPrice)}</b>`) : ''}${v && num(market(c)) ? line('Market price', `<b>${money(market(c))}</b>`) : ''}
   ${line('Your own price', `<input data-a="own" inputmode="decimal" placeholder="$" aria-label="Your own price" value="${c.own ?? ''}">`)}
+  ${fun.cardGraph(c)}
   <div class="ln"><button data-a="link" style="min-height:48px;text-decoration:underline">${c.cid ? 'Wrong card?' : 'Find its price'}</button>${c.photo ? '<button data-a="crop" style="min-height:48px;text-decoration:underline">Fix crop</button>' : ''}<button data-a="del" style="min-height:48px;text-decoration:underline">${pal.now() ? 'Feed to ' + esc(pal.name() === 'Your buddy' ? 'buddy' : pal.name()) + ' (deletes ' + (c.qty > 1 ? '1 copy' : 'card') + ')' : 'Remove'}</button></div>
   ${c.at ? `<p style="margin-top:10px;font-size:14px">TCGplayer price via TCGdex, checked ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>` : ''}</div>`;
 };
@@ -486,24 +488,28 @@ function focusPg(i) {
   const h = vl[i].hue, s = $('view').style;
   s.backgroundColor = h == null ? '#d5d3cc' : `hsl(${h} 78% 68%)`;
   s.setProperty('--ink', h == null ? '#161616' : `hsl(${h} 60% 9%)`); s.setProperty('--deep', h == null ? '#8d8a80' : `hsl(${h} 62% 44%)`);
-  $('vn').textContent = `${i + 1} of ${vl.length}`;
+  $('vn').textContent = `${i + 1} of ${vl.length}`; fun.paintCard($('strip').children[i], vl[i]);
 }
 $('strip').addEventListener('scroll', () => focusPg(Math.round($('strip').scrollLeft / $('strip').clientWidth)), { passive: true });
 function closeView() { $('view').hidden = true; $('strip').innerHTML = ''; document.body.style.overflow = ''; draw(); scrollTo(0, scrollY0); }
 $('vx').onclick = closeView;
-const redo = () => { const p = $('strip').children[cur]; if (p) { const y = p.scrollTop; p.innerHTML = page(vl[cur]); p.scrollTop = y; } };
+const redo = () => { const p = $('strip').children[cur]; if (p) { const y = p.scrollTop; p.innerHTML = page(vl[cur]); p.scrollTop = y; fun.paintCard(p, vl[cur]); } };
 $('strip').addEventListener('click', e => {
   const a = e.target.closest('button[data-a]')?.dataset.a, c = vl[cur]; if (!a || !c) return;
   if (a === 'more') { c.qty++; put(c); redo(); }
   if (a === 'less' && c.qty > 1) { c.qty--; put(c); redo(); }
   if (a === 'crop') recrop(c);
   if (a === 'link') { closeView(); relink = c; shot = null; job++; slip('Find the right card', 'Search by name. Add the number if you can.', c.name); lookup(c.name + (c.no && !c.cid ? ' ' + c.no : '')); }
-  if (a === 'del') {
-    const one = c.qty > 1 && pal.now(), gone = () => { if (one) { c.qty--; put(c); } else { cards = cards.filter(x => x !== c); drop(c.id); } }, back = () => { if (one) { c.qty++; put(c); } else { cards.push(c); put(c); } draw(); };
-    if (!pal.now()) { gone(); closeView(); toast(c.name + ' removed', 'Undo', back); return; }
-    feast(c, () => { gone(); pal.ate(1); closeView(); }).then(() => { toast(one ? `Ate 1 ${c.name}, ${c.qty} left` : `${c.name} was eaten`, 'Undo', () => { pal.ate(-1); back(); }); return pal.grown(); });
-  }
+  if (a === 'del') feed(c);
 });
+/* take a card out of the collection. Once the buddy has hatched, he eats it */
+let feeding = false;
+function feed(c) {
+  if (feeding || !cards.includes(c)) return;
+  const one = c.qty > 1 && pal.now(), gone = () => { if (one) { c.qty--; put(c); } else { cards = cards.filter(x => x !== c); drop(c.id); } }, back = () => { if (one) { c.qty++; put(c); } else { cards.push(c); put(c); } draw(); };
+  if (!pal.now()) { gone(); closeView(); toast(c.name + ' removed', 'Undo', back); return; }
+  feeding = true; const sad = sadAbout(c); feast(c, () => { gone(); pal.ate(1); closeView(); }).then(() => { feeding = false; fun.flag(sad || 'snack'); toast(one ? `Ate 1 ${c.name}, ${c.qty} left` : `${c.name} was eaten`, 'Undo', () => { pal.ate(-1); back(); }); return pal.grown(); });
+}
 $('strip').addEventListener('change', e => {
   const a = e.target.dataset.a, c = vl[cur]; if (!c) return;
   if (a === 'fin') c.fin = e.target.value;
@@ -610,5 +616,7 @@ $('cs').onclick = () => { job++; relink = null; shot = null; slip('Which card is
   $('here').onclick = () => { $('inst').hidden = true; firstTime(); try { localStorage.here = 1; } catch {} };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   try { cards = await tx('readonly', s => s.getAll()) || []; } catch { toast('Saved cards could not be opened. Close the app and try again.'); }
+  /* the other scripts have to be in before the first drawing */
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   draw(); pal.start(); firstTime(); if (navigator.onLine) refresh();
 })();
