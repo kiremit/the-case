@@ -66,5 +66,5 @@ const Foes = (() => {
     }
     return c;
   }
-  return { get, arena, names: Object.keys(DRAW) };
+  return { get, arena, names: Object.keys(DRAW), board, R: { IRON, RUST, STONE, MOSS, SEA, DEEP, GOLD, AMBER, FUR, NIGHT, PLUM, RED, BONE } };
 })();
