@@ -30,6 +30,31 @@ function findCard(cv, box) {
     gx[i] = a; gy[i] = b;
   }
   const bx = box.x * k, by = box.y * k, bw = box.w * k, bh = box.h * k;
+  /* what lies behind the card: a plain area that is connected all around and reaches the edges of the photo */
+  let back = null; const islands = [];
+  for (const lim of [7, 10, 14, 19]) {
+    const id = new Int32Array(w * h), st = []; let n = 0, top = null;
+    for (let p = 0; p < w * h; p++) {
+      const X = p % w, Y = p / w | 0; if (id[p] || (X > 5 && X < w - 6 && Y > 5 && Y < h - 6) || Math.max(gx[p], gy[p]) >= lim || X < 2 || Y < 2 || X > w - 3 || Y > h - 3) continue;
+      n++; st.push(p); id[p] = n; let c = 0, a0 = w, a1 = 0, b0 = h, b1 = 0;
+      while (st.length) { const q = st.pop(), a = q % w, b = q / w | 0; c++; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; for (const t of [q - 1, q + 1, q - w, q + w]) { const u = t % w, v = t / w | 0; if (u > 1 && v > 1 && u < w - 2 && v < h - 2 && !id[t] && Math.max(gx[t], gy[t]) < lim) { id[t] = n; st.push(t); } } }
+      if (a1 - a0 > w * .8 && b1 - b0 > h * .8 && (!top || c > top.c)) top = { n, c };
+    }
+    if (!top) continue;
+    /* grow it by two pixels, since the edge itself is not flat */
+    let m = new Uint8Array(w * h); for (let p = 0; p < w * h; p++) m[p] = id[p] === top.n ? 1 : 0;
+    for (let z = 0; z < 2; z++) { const o = m.slice(); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const p = y * w + x; if (m[p - 1] || m[p + 1] || m[p - w] || m[p + w]) o[p] = 1; } m = o; }
+    const mid = Math.round(by + bh / 2) * w + Math.round(bx + bw / 2), on = new Uint8Array(w * h); let s0 = -1; for (let d = 0; d < bw * .25 && s0 < 0; d++) for (const t of [mid + d, mid - d, mid + d * w, mid - d * w]) if (!m[t]) { s0 = t; break; }
+    if (s0 < 0) continue; const q2 = [s0]; on[s0] = 1; let area = 0; const L0 = new Int16Array(h).fill(-1), R0 = new Int16Array(h).fill(-1), T0 = new Int16Array(w).fill(-1), B0 = new Int16Array(w).fill(-1);
+    while (q2.length) { const q = q2.pop(), a = q % w, b = q / w | 0; area++; if (L0[b] < 0 || a < L0[b]) L0[b] = a; if (a > R0[b]) R0[b] = a; if (T0[a] < 0 || b < T0[a]) T0[a] = b; if (b > B0[a]) B0[a] = b; for (const t of [q - 1, q + 1, q - w, q + w]) { const u = t % w, v = t / w | 0; if (u > 0 && v > 0 && u < w - 1 && v < h - 1 && !m[t] && !on[t]) { on[t] = 1; q2.push(t); } } }
+    const rows = [], cols = []; for (let y = 0; y < h; y++) if (L0[y] >= 0) rows.push(y); for (let x = 0; x < w; x++) if (T0[x] >= 0) cols.push(x);
+    /* a straight line through most of the outline, ignoring bumps */
+    const fit = (at, P0) => { const P1 = P0.slice(Math.round(P0.length * .12), Math.round(P0.length * .88)); if (P1.length < 30) return null; let best = null; for (let k = 0; k < 90; k++) { const u = P1[(k * 37) % P1.length], v = P1[(k * 61 + (P1.length >> 1)) % P1.length]; if (Math.abs(u - v) < P1.length * .3) continue; const sl = (at[v] - at[u]) / (v - u); let c = 0; for (const t of P1) if (Math.abs(at[u] + sl * (t - u) - at[t]) < 1.6) c++; if (!best || c > best.c) best = { c, u, sl }; } if (!best || best.c < P1.length * .45) return null; let sx = 0, sy = 0, sxx = 0, sxy = 0, c = 0; for (const t of P1) if (Math.abs(at[best.u] + best.sl * (t - best.u) - at[t]) < 1.8) { sx += t; sy += at[t]; sxx += t * t; sxy += t * at[t]; c++; } const sl = (c * sxy - sx * sy) / (c * sxx - sx * sx || 1); return { a: (sy - sl * sx) / c, s: sl, ok: c / P1.length }; };
+    const l = fit(L0, rows), rr = fit(R0, rows), t = fit(T0, cols), d = fit(B0, cols); if (!back) back = m; if (!l || !rr || !t || !d) continue;
+    /* the mask sits one and a half pixels inside the true edge */
+    l.a -= .8; rr.a += .8; t.a -= .8; d.a += .8; const X = (v, u) => { const y = (u.a + u.s * v.a) / (1 - u.s * v.s); return [v.a + v.s * y, y]; }, q = [X(l, t), X(rr, t), X(rr, d), X(l, d)];
+    islands.push({ q, ok: Math.min(l.ok, rr.ok, t.ok, d.ok), m }); 
+  }
   /* a line's strength: how much of it sits on an edge */
   const val = (G, x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= w || y >= h ? 0 : Math.min(1, G[y * w + x] / 26); };
   const lineV = (x0, s, y0, y1) => { let t = 0, n = 0; for (let y = y0; y <= y1; y += 3) { t += val(gx, x0 + s * (y - (by + bh / 2)), y); n++; } return t / n; };
@@ -49,31 +74,36 @@ function findCard(cv, box) {
     const size = (wt + wb) / 2 / bw; all.push({ q, wt, l, r, t, d, s: l.v + r.v + t.v + d.v - off * 5 - Math.abs(Math.log(wt / wb)) * .8 + Math.min(1.05, size) * 1.3 });
   }
   all.sort((a, b) => b.s - a.s);
-  let best = null;
-  for (const c of all.slice(0, 250)) {
-    const q = c.q, side = (a, b, G) => { let t = 0; for (let i = 3; i <= 57; i++) t += val(G, a[0] + (b[0] - a[0]) * i / 60, a[1] + (b[1] - a[1]) * i / 60); return t / 55; };
-    const e = [side(q[0], q[3], gx), side(q[1], q[2], gx), side(q[0], q[1], gy), side(q[3], q[2], gy)], s = e[0] + e[1] + e[2] + e[3] + Math.min(...e) * 1.5 + (c.s - c.l.v - c.r.v - c.t.v - c.d.v);
-    if (!best || s > best.s) best = { s, q, low: Math.min(...e) };
-  }
-  if (!best || best.low < .22) return { quad: boxQuad(box), sure: 0 };
-  /* many cards have a frame inside the border: look for a clear edge further out on each side */
-  const soft = (G, x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= w || y >= h ? 0 : Math.min(1, G[y * w + x] / 17); };
-  const along = (a, b, G) => { let t = 0; for (let i = 5; i <= 55; i++) t += soft(G, a[0] + (b[0] - a[0]) * i / 60, a[1] + (b[1] - a[1]) * i / 60); return t / 51; };
-  const q = best.q, sides = [[0, 3, gx, -1, 0], [1, 2, gx, 1, 0], [0, 1, gy, 0, -1], [3, 2, gy, 0, 1]], reach = [.09, .09, .13, .09].map((r, i) => Math.round(r * bw * (i > 1 ? 1.2 : 1)));
-  const opts = sides.map(([i, j, G, ox, oy], n) => {
-    const L = [{ a: 0, b: 0, v: along(q[i], q[j], G) }], near = [];
-    for (let a = 0; a <= reach[n]; a++) for (let b = Math.max(0, a - 6); b <= Math.min(reach[n], a + 6); b++) { if (a + b < 5) continue; const v = along([q[i][0] + ox * a, q[i][1] + oy * a], [q[j][0] + ox * b, q[j][1] + oy * b], G); if (v > .72) near.push({ a, b, v }); }
-    near.sort((x, y) => y.v - x.v); for (const c of near) { if (L.length > 6) break; if (!L.some(o => Math.abs(o.a + o.b - c.a - c.b) < 5)) L.push(c); } return L;
-  });
-  const line = (P1, P2, P3, P4) => { const d1 = [P2[0] - P1[0], P2[1] - P1[1]], d2 = [P4[0] - P3[0], P4[1] - P3[1]], z = d1[0] * d2[1] - d1[1] * d2[0] || 1e-9, t = ((P3[0] - P1[0]) * d2[1] - (P3[1] - P1[1]) * d2[0]) / z; return [P1[0] + d1[0] * t, P1[1] + d1[1] * t]; };
-  const rate = c => {
-    const E = c.map((o, n) => { const [i, j, , ox, oy] = sides[n]; return [[q[i][0] + ox * o.a, q[i][1] + oy * o.a], [q[j][0] + ox * o.b, q[j][1] + oy * o.b]]; });
-    const Q = [line(...E[0], ...E[2]), line(...E[1], ...E[2]), line(...E[1], ...E[3]), line(...E[0], ...E[3])], D = (a, b) => Math.hypot(Q[a][0] - Q[b][0], Q[a][1] - Q[b][1]), wt = D(0, 1), wb = D(3, 2), hl = D(0, 3), hr = D(1, 2);
-    const off = Math.abs(Math.log((wt + wb) / (hl + hr) / (CW / CH))), skew = Math.abs(Math.log(wt / wb)) + Math.abs(Math.log(hl / hr));
-    return { Q, s: c.reduce((t, o) => t + o.v, 0) * .5 - off * 9 - skew * 1.2 + (wt + wb) / 2 / bw * 3.2, off };
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], SIDE = [[0, 3, 1, 2, gx], [1, 2, 0, 3, gx], [0, 1, 3, 2, gy], [3, 2, 0, 1, gy]];
+  const soft = (G, x, y, lim) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= w || y >= h ? 0 : Math.min(1, G[y * w + x] / lim); };
+  const along = (a, b, G, lim) => { let t = 0; for (let i = 5; i <= 55; i++) t += soft(G, a[0] + (b[0] - a[0]) * i / 60, a[1] + (b[1] - a[1]) * i / 60, lim); return t / 51; };
+  /* a card's own border is thin. A wide empty strip inside an edge means this is the table, not the card */
+  const hollow = (q, n) => { const [i, j, m, l, G] = SIDE[n], z = n > 1 ? CW / CH : 1; let edge = 0, busy = 0; for (const d of [.022, .034, .046, .058, .07, .082]) { const A = mix(q[i], q[m], d * z), B = mix(q[j], q[l], d * z); edge = Math.max(edge, along(A, B, G, 22)); busy += along(A, B, gx, 22) + along(A, B, gy, 22); } return edge < .42 && busy / 12 < .2 ? 1 : 0; };
+  const share = (q, n, d) => { const [i, j, m2, l] = SIDE[n], z = d * (n > 1 ? CW / CH : 1), A = mix(q[i], q[m2], z), B = mix(q[j], q[l], z); let t = 0, c = 0; for (let k = 6; k <= 54; k += 2) { const x = Math.round(A[0] + (B[0] - A[0]) * k / 60), y = Math.round(A[1] + (B[1] - A[1]) * k / 60); if (x < 3 || y < 3 || x > w - 4 || y > h - 4) continue; c++; t += back[y * w + x]; } return c ? t / c : .5; };
+  const judge = q => {
+    const D = (a, b) => Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]), wt = D(0, 1), wb = D(3, 2), hl = D(0, 3), hr = D(1, 2), off = Math.abs(Math.log((wt + wb) / (hl + hr) / (CW / CH))), skew = Math.abs(Math.log(wt / wb)) + Math.abs(Math.log(hl / hr));
+    if (off > .13 || skew > .3) return { s: -9, low: 0, off }; const e = SIDE.map(([i, j, , , G]) => along(q[i], q[j], G, 19)), low = Math.min(...e);
+    return { s: e[0] + e[1] + e[2] + e[3] + low * 1.6 - off * 9 - skew * 1.2 + Math.min(1.06, (wt + wb) / 2 / bw) * 2.6 - [0, 1, 2, 3].reduce((t, n) => t + hollow(q, n), 0) * 1.5 + (back ? [0, 1, 2, 3].reduce((t, n) => t + share(q, n, -.022) * 1.1 - share(q, n, .025) * 1.6, 0) : 0), low, off };
   };
-  let top = rate(opts.map(o => o[0])); for (const l of opts[0]) for (const r of opts[1]) for (const t of opts[2]) for (const d of opts[3]) { const c = rate([l, r, t, d]); if (c.s > top.s) top = c; }
-  return { quad: top.Q.map(p => [p[0] / k, p[1] / k]), sure: best.low * Math.max(0, 1 - top.off * 4) };
+  const line = (P1, P2, P3, P4) => { const d1 = [P2[0] - P1[0], P2[1] - P1[1]], d2 = [P4[0] - P3[0], P4[1] - P3[1]], z = d1[0] * d2[1] - d1[1] * d2[0] || 1e-9, t = ((P3[0] - P1[0]) * d2[1] - (P3[1] - P1[1]) * d2[0]) / z; return [P1[0] + d1[0] * t, P1[1] + d1[1] * t]; };
+  const start = []; for (const o of islands) { if (o.q.flat().every(Number.isFinite)) { const c = judge(o.q); if (c.s > -9) { c.s += o.ok * 1.5; start.push({ q: o.q, ...c, isle: 1 }); } } }
+  for (const c of all.slice(0, 400)) { const r = judge(c.q); start.push({ q: c.q, ...r }); } start.sort((a, b) => b.s - a.s);
+  let best = start[0]; if (!best || best.s < 0) return { quad: boxQuad(box), sure: 0 };
+  const seeds = []; for (const c of start) { if (seeds.length > 7) break; if (!seeds.some(o => o.q.every((p, i) => Math.hypot(p[0] - c.q[i][0], p[1] - c.q[i][1]) < 5))) seeds.push(c); }
+  /* many cards have a frame inside the border: from each good start, look for a clear edge a little further out or in */
+  for (const { q } of seeds) {
+    const reach = [.09, .09, .15, .1].map(r => Math.round(r * bw));
+    const opts = SIDE.map(([i, j, , , G], n) => {
+      const ox = [-1, 1, 0, 0][n], oy = [0, 0, -1, 1][n], L = [{ a: 0, b: 0 }], near = [];
+      for (let a = -6; a <= reach[n]; a++) for (let b = Math.max(-6, a - 6); b <= Math.min(reach[n], a + 6); b++) { if (Math.abs(a + b) < 5) continue; const v = along([q[i][0] + ox * a, q[i][1] + oy * a], [q[j][0] + ox * b, q[j][1] + oy * b], G, 19); if (v > .66) near.push({ a, b, v }); }
+      near.sort((x, y) => y.v - x.v); for (const c of near) { if (L.length > 4) break; if (!L.some(o => Math.abs(o.a + o.b - c.a - c.b) < 5)) L.push(c); } return L.map(o => [[q[i][0] + ox * o.a, q[i][1] + oy * o.a], [q[j][0] + ox * o.b, q[j][1] + oy * o.b]]);
+    });
+    for (const l of opts[0]) for (const r of opts[1]) for (const t of opts[2]) for (const d of opts[3]) { const Q = [line(...l, ...t), line(...r, ...t), line(...r, ...d), line(...l, ...d)], c = judge(Q); if (c.s > best.s) best = { q: Q, ...c }; }
+  }
+  /* settle each corner on the strongest nearby edge */
+  for (const st of [2, 1, .5]) for (let k2 = 0, up = true; up && k2 < 6; k2++) { up = false; for (let i = 0; i < 4; i++) for (const [dx, dy] of [[st, 0], [-st, 0], [0, st], [0, -st]]) { const Q = best.q.map((p, j) => j === i ? [p[0] + dx, p[1] + dy] : p), c = judge(Q); if (c.s > best.s + .002) { best = { q: Q, ...c }; up = true; } } }
+  const empty = [0, 1, 2, 3].some(n => hollow(best.q, n));
+  return { quad: best.q.map(p => [p[0] / k, p[1] / k]), sure: best.low * Math.max(0, 1 - best.off * 4) * (empty ? .5 : 1) };
 }
 /* the card, seen straight from the front */
 function flatten(cv, quad, w, soft = 0) {

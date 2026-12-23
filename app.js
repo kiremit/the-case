@@ -328,8 +328,9 @@ function tint(src) {
 let hits = [], shotUrl = '', relink = null;
 function slip(title, note, q) {
   const u = shotUrl || (relink ? pic(relink) : '');
-  $('slip').innerHTML = `<div class="shot">${u ? `<span class="cd"><img src="${u}" alt=""></span>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p></div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink ? '' : '<button class="btn wh" id="plain">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
+  $('slip').innerHTML = `<div class="shot">${u ? `<button class="cd" id="fixc" aria-label="Fix the crop"><img src="${u}" alt=""></button>` : ''}<div><h2 id="st">${esc(title)}</h2><p id="sn" role="status">${esc(note)}</p>${shot && scan && u ? '<button class="fix" id="fixt">Fix crop</button>' : ''}</div></div><div id="hits"></div><form class="sf" id="sf"><input id="sq" placeholder="Name, or name and number" aria-label="Search card name" autocomplete="off" autocapitalize="words" value="${esc(q || '')}"><button class="btn">Search</button></form><div class="stack">${relink ? '' : '<button class="btn wh" id="plain">Save without a price match</button>'}<button class="btn wh" id="again">${relink || !shot ? 'Cancel' : 'Take the photo again'}</button></div>`;
   $('sheet').hidden = false;
+  for (const i of ['fixc', 'fixt']) if ($(i)) $(i).onclick = () => { if (shot && scan) cropper(scan.cv, scan.used || scan.quad, async q => { scan.used = scan.quad = q; scan.sure = 1; scan.hand = true; for (const k of Object.keys(scan)) if (/^[fn]\d+$/.test(k)) delete scan[k]; found(scan, true); }); };
   $('sf').onsubmit = e => { e.preventDefault(); $('sq').blur(); lookup($('sq').value); };
   $('again').onclick = closeSlip;
   if ($('plain')) $('plain').onclick = () => { const n = $('sq').value.trim(); if (!n) { $('sn').textContent = 'Type a name for this card first.'; $('sq').focus(); return; } add({ name: n }); };
@@ -353,11 +354,11 @@ function more() {
 $('slip').addEventListener('click', e => { if (e.target.closest('.more')) return more(); const b = e.target.closest('.hit'); if (b) choose(hits[+b.dataset.i]); });
 
 let scan = null;
-async function found(sc) {
+async function found(sc, kept) {
   const me = sc.job = ++job; relink = null; scan = sc;
-  const f = findCard(sc.cv, sc.box); sc.quad = f.quad; sc.sure = f.sure; shot = polish(flatten(sc.cv, sc.quad, 900));
+  if (!kept) { const f = findCard(sc.cv, sc.box); sc.quad = f.quad; sc.sure = f.sure; } shot = polish(flatten(sc.cv, sc.quad, 900));
   const b = await toBlob(shot, 240, .8); if (me !== job) return;
-  shotUrl = URL.createObjectURL(b); slip('Reading the card', 'This takes a few seconds.');
+  if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = URL.createObjectURL(b); slip('Reading the card', 'This takes a few seconds.');
   let C;
   try { C = await catalog(); } catch { if (me === job) tell('No connection', 'The card list could not be loaded. Try again when you are online.'); return; }
   const lost = () => { if (me === job) tell('Which card is it?', 'Not sure from this photo. Hold the whole card in the frame, or search below.'); };
@@ -403,7 +404,7 @@ async function choose(h) {
     if (!d) { tell('No connection', 'Try again in a moment.'); return; }
     c.fin = ''; c.own = null; applyCard(c, d); await put(c); closeSlip(); draw(); openView(c.id); return;
   }
-  if (shot && scan && h.quad && h.look > .66) shot = polish(flatten(scan.cv, h.quad, 900));
+  if (shot && scan && !scan.hand && h.quad && h.look > .72) { shot = polish(flatten(scan.cv, h.quad, 900)); scan.used = h.quad; }
   if (d) add(null, d);
   else add({ cid: h.id, name: h.name, no: String(h.no), set: h.set, of: h.of });
 }
@@ -420,7 +421,7 @@ async function add(base, d) {
       note = [`${dup.name}: now ${dup.qty} copies`, 'Undo', () => { dup.qty--; put(dup); draw(); }];
     } else {
       if (shot) { c.hue = tint(shot); [c.photo, c.thumb] = await Promise.all([toBlob(shot, 900, .85), toBlob(shot, 330, .8)]); }
-      c.first = price(c); c.flat = 1; await put(c); cards.push(c); fresh.add(c.id);
+      c.first = price(c); c.flat = 1; if (shot && scan) { c.raw = await packRaw(scan.cv); c.quad = (scan.used || scan.quad).map(p => [p[0] / scan.cv.width, p[1] / scan.cv.width]); } await put(c); cards.push(c); fresh.add(c.id);
       note = [`${c.name} added`, 'Undo', () => { cards = cards.filter(x => x !== c); drop(c.id); draw(); }];
     }
     navigator.storage?.persist?.().catch(() => {});
@@ -461,13 +462,13 @@ let vl = [], cur = -1, scrollY0 = 0;
 const page = c => {
   const p = price(c), t = p == null ? 'No price' : money(p), u = pic(c, 1), V = Object.keys(c.prices || {}), v = c.prices?.[c.fin];
   const line = (a, b) => `<div class="ln"><span>${a}</span>${b}</div>`;
-  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .42) * 10) / 10}vw">${t}</div><div class="live"><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}<i class="foil"></i><i class="glare"></i></div></div>
-  <div class="info"><h2>${esc(c.name)}</h2><p>${esc([c.set, c.no && c.no + (c.of ? '/' + c.of : ''), c.rar].filter(Boolean).join(', ') || 'Not matched to a card yet')}</p>
+  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .42) * 10) / 10}vw">${t}</div><div class="live"><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}<i class="foil"></i><i class="glare"></i></div><div class="rev">${rear(c)}</div></div>
+  <div class="info"><div class="mate"><b></b><canvas width="76" height="56"></canvas></div><h2>${esc(c.name)}</h2><p>${esc([c.set, c.no && c.no + (c.of ? '/' + c.of : ''), c.rar].filter(Boolean).join(', ') || 'Not matched to a card yet')}</p>
   ${line('Copies', '<span class="st"><button data-a="less" aria-label="One less">&minus;</button><b>' + c.qty + '</b><button data-a="more" aria-label="One more">+</button></span>')}
   ${V.length > 1 ? line('Finish', `<select data-a="fin" aria-label="Finish">${V.map(k => `<option value="${esc(k)}"${k === c.fin ? ' selected' : ''}>${esc(finName(k))}</option>`).join('')}</select>`) : ''}
   ${v && num(v.lowPrice) ? line('Lowest listing', `<b>${money(v.lowPrice)}</b>`) : ''}${v && num(market(c)) ? line('Market price', `<b>${money(market(c))}</b>`) : ''}
   ${line('Your own price', `<input data-a="own" inputmode="decimal" placeholder="$" aria-label="Your own price" value="${c.own ?? ''}">`)}
-  <div class="ln"><button data-a="link" style="min-height:48px;text-decoration:underline">${c.cid ? 'Wrong card?' : 'Find its price'}</button><button data-a="del" style="min-height:48px;text-decoration:underline">Remove</button></div>
+  <div class="ln"><button data-a="link" style="min-height:48px;text-decoration:underline">${c.cid ? 'Wrong card?' : 'Find its price'}</button>${c.photo ? '<button data-a="crop" style="min-height:48px;text-decoration:underline">Fix crop</button>' : ''}<button data-a="del" style="min-height:48px;text-decoration:underline">${pal.now() ? 'Feed to ' + esc(pal.name() === 'Your buddy' ? 'buddy' : pal.name()) + ' (deletes ' + (c.qty > 1 ? '1 copy' : 'card') + ')' : 'Remove'}</button></div>
   ${c.at ? `<p style="margin-top:10px;font-size:14px">TCGplayer price via TCGdex, checked ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>` : ''}</div>`;
 };
 function openView(id) {
@@ -495,8 +496,13 @@ $('strip').addEventListener('click', e => {
   const a = e.target.closest('button[data-a]')?.dataset.a, c = vl[cur]; if (!a || !c) return;
   if (a === 'more') { c.qty++; put(c); redo(); }
   if (a === 'less' && c.qty > 1) { c.qty--; put(c); redo(); }
+  if (a === 'crop') recrop(c);
   if (a === 'link') { closeView(); relink = c; shot = null; job++; slip('Find the right card', 'Search by name. Add the number if you can.', c.name); lookup(c.name + (c.no && !c.cid ? ' ' + c.no : '')); }
-  if (a === 'del') { cards = cards.filter(x => x !== c); drop(c.id); closeView(); toast(c.name + ' removed', 'Undo', () => { cards.push(c); put(c); draw(); }); }
+  if (a === 'del') {
+    const one = c.qty > 1 && pal.now(), gone = () => { if (one) { c.qty--; put(c); } else { cards = cards.filter(x => x !== c); drop(c.id); } }, back = () => { if (one) { c.qty++; put(c); } else { cards.push(c); put(c); } draw(); };
+    if (!pal.now()) { gone(); closeView(); toast(c.name + ' removed', 'Undo', back); return; }
+    feast(c, () => { gone(); pal.ate(1); closeView(); }).then(() => { toast(one ? `Ate 1 ${c.name}, ${c.qty} left` : `${c.name} was eaten`, 'Undo', () => { pal.ate(-1); back(); }); return pal.grown(); });
+  }
 });
 $('strip').addEventListener('change', e => {
   const a = e.target.dataset.a, c = vl[cur]; if (!c) return;
@@ -505,6 +511,30 @@ $('strip').addEventListener('change', e => {
   put(c); redo();
 });
 
+const packRaw = cv => new Promise(ok => { const c = cv.width > 1200 ? smaller(cv, 1200) : cv; c.toBlob(ok, 'image/jpeg', .82); });
+async function setPhoto(c, k) { c.hue = tint(k); [c.photo, c.thumb] = await Promise.all([toBlob(k, 900, .88), toBlob(k, 330, .82)]); for (const x of ['t', 'b']) { const o = urls.get(c.id + x); if (o) { URL.revokeObjectURL(o); urls.delete(c.id + x); } } }
+/* drag four corners by hand */
+function cropper(cv, quad, done) {
+  const el = $('crop'), im = el.querySelector('canvas'), g = im.getContext('2d'), P = el.clientWidth || innerWidth; el.hidden = false; const box = el.querySelector('.cz').getBoundingClientRect(), k = Math.min(box.width / cv.width, box.height / cv.height), dpr = Math.min(3, devicePixelRatio || 1);
+  im.style.width = cv.width * k + 'px'; im.style.height = cv.height * k + 'px'; im.width = cv.width * k * dpr; im.height = cv.height * k * dpr; const Z = k * dpr, q = quad.map(p => [...p]); let hold = -1, off = [0, 0]; const pic2 = smaller(cv, Math.min(cv.width, Math.max(60, Math.round(im.width))));
+  const paint = () => {
+    g.drawImage(pic2, 0, 0, im.width, im.height); g.fillStyle = '#0009'; g.beginPath(); g.rect(0, 0, im.width, im.height); q.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0] * Z, p[1] * Z)); g.closePath(); g.fill('evenodd');
+    g.strokeStyle = '#ffe27a'; g.lineWidth = 2.5 * dpr; g.beginPath(); q.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0] * Z, p[1] * Z)); g.closePath(); g.stroke();
+    q.forEach((p, i) => { g.beginPath(); g.arc(p[0] * Z, p[1] * Z, 13 * dpr, 0, 7); g.fillStyle = i === hold ? '#ff7a3d99' : '#ffe27a66'; g.fill(); g.stroke(); });
+    if (hold >= 0) { /* a magnifier, so the finger does not hide the corner */ const [x, y] = q[hold], R = 48 * dpr, cx = x * Z < im.width / 2 ? im.width - R - 8 * dpr : R + 8 * dpr, cy = R + 8 * dpr, w = R / (Z * 2.4); g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip(); g.fillStyle = '#222'; g.fillRect(cx - R, cy - R, R * 2, R * 2); g.drawImage(cv, x - w, y - w, w * 2, w * 2, cx - R, cy - R, R * 2, R * 2); g.fillStyle = '#ff7a3d'; g.fillRect(cx - dpr, cy - 14 * dpr, 2 * dpr, 28 * dpr); g.fillRect(cx - 14 * dpr, cy - dpr, 28 * dpr, 2 * dpr); g.restore(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke(); }
+  };
+  const at2 = e => { const b = im.getBoundingClientRect(); return [(e.clientX - b.left) / k, (e.clientY - b.top) / k]; };
+  im.onpointerdown = e => { const [x, y] = at2(e); let d = 60 / k; q.forEach((p, i) => { const v = Math.hypot(p[0] - x, p[1] - y); if (v < d) { d = v; hold = i; } }); if (hold < 0) return; off = [q[hold][0] - x, q[hold][1] - y]; im.setPointerCapture?.(e.pointerId); paint(); };
+  im.onpointermove = e => { if (hold < 0) return; const [x, y] = at2(e); q[hold] = [Math.max(0, Math.min(cv.width, x + off[0])), Math.max(0, Math.min(cv.height, y + off[1]))]; paint(); }; im.onpointerup = im.onpointercancel = () => { hold = -1; paint(); };
+  $('cq').onclick = () => { el.hidden = true; }; $('ca').onclick = () => { const f = findCard(cv, { x: 0, y: 0, w: cv.width, h: Math.min(cv.height, cv.width * CH / CW) }); f.quad.forEach((p, i) => { q[i] = p; }); paint(); }; $('ck').onclick = () => { el.hidden = true; done(q); }; paint();
+}
+async function recrop(c) {
+  try {
+    const u = URL.createObjectURL(c.raw || c.photo), im = new Image(); im.src = u; await im.decode(); URL.revokeObjectURL(u); const cv = toCv(im), q = c.raw && c.quad ? c.quad.map(p => p.map(v => v * cv.width)) : boxQuad({ x: 0, y: 0, w: cv.width, h: cv.height });
+    cropper(cv, q, async n => { if (!c.raw) c.raw = await packRaw(cv); c.quad = n.map(p => p.map(v => v / cv.width)); await setPhoto(c, polish(flatten(cv, n, 900))); c.flat = 1; await put(c); redo(); toast('Crop saved'); });
+  } catch { toast('That photo could not be opened.'); }
+}
+
 /* photos saved before the app could crop: find the card in them and keep only that */
 async function straighten(on) {
   const L = cards.filter(c => c.photo && !c.flat); let n = 0;
@@ -512,7 +542,7 @@ async function straighten(on) {
     on(L.length - i); await new Promise(r => setTimeout(r, 30));
     try {
       const u = URL.createObjectURL(c.photo), im = new Image(); im.src = u; await im.decode(); URL.revokeObjectURL(u); const cv = toCv(im), f = findCard(cv, { x: 0, y: 0, w: cv.width, h: cv.height });
-      if (f.sure > .75) { const k = polish(flatten(cv, f.quad, 900)); c.hue = tint(k); [c.photo, c.thumb] = await Promise.all([toBlob(k, 900, .88), toBlob(k, 330, .82)]); for (const x of ['t', 'b']) { const o = urls.get(c.id + x); if (o) { URL.revokeObjectURL(o); urls.delete(c.id + x); } } n++; }
+      if (f.sure > .75) { c.raw = await packRaw(cv); c.quad = f.quad.map(p => p.map(v => v / cv.width)); await setPhoto(c, polish(flatten(cv, f.quad, 900))); n++; }
       c.flat = 1; await put(c);
     } catch {}
   }
@@ -530,7 +560,7 @@ $('more').onclick = () => {
     const b = $('o1');
     if (!ready) {
       b.disabled = true; b.textContent = 'Preparing...';
-      const out = []; for (const c of cards) out.push({ ...c, photo: await b64(c.photo), thumb: await b64(c.thumb) });
+      const out = []; for (const c of cards) out.push({ ...c, raw: undefined, photo: await b64(c.photo), thumb: await b64(c.thumb) });
       const d = new Date(); ready = new File([JSON.stringify({ app: 'the-case', v: 1, me: extras.save(), cards: out })], `vinnys-pokemons-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
       b.disabled = false; b.textContent = 'Backup is ready, tap to save'; return;
     }
@@ -550,7 +580,7 @@ $('rest').onchange = async e => {
     let n = 0;
     for (const c of j.cards) {
       if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || cards.some(x => x.id === c.id)) continue;
-      const k = { ...c, qty: Math.max(1, parseInt(c.qty) || 1), added: +c.added || Date.now(), own: num(c.own), hue: c.hue == null ? null : +c.hue || 0, photo: unb64(c.photo), thumb: unb64(c.thumb) };
+      const k = { ...c, qty: Math.max(1, parseInt(c.qty) || 1), added: +c.added || Date.now(), own: num(c.own), hue: c.hue == null ? null : +c.hue || 0, photo: unb64(c.photo), thumb: unb64(c.thumb), raw: undefined };
       await put(k); cards.push(k); n++;
     }
     extras.load(j.me); closeSlip(); draw(); toast(`${n} ${n === 1 ? 'card' : 'cards'} restored`);
@@ -559,8 +589,9 @@ $('rest').onchange = async e => {
 
 let tt;
 function toast(t, label, fn) {
-  clearTimeout(tt); const e = $('toast'), b = e.lastElementChild; e.firstElementChild.textContent = t; b.hidden = !label; b.textContent = label || '';
-  b.onclick = () => { e.hidden = true; fn(); }; e.hidden = false; tt = setTimeout(() => { e.hidden = true; }, label ? 5000 : 3000);
+  clearTimeout(tt); const e = $('toast'), b = e.querySelector('button'), ms = label ? 9000 : 3000; e.querySelector('span').textContent = t; b.hidden = !label; b.textContent = label || '';
+  e.className = $('cam').hidden ? $('view').hidden ? '' : 'inview' : 'incam'; e.style.setProperty('--ms', ms + 'ms'); e.hidden = true; void e.offsetWidth;
+  b.onclick = () => { clearTimeout(tt); e.hidden = true; fn(); }; e.hidden = false; tt = setTimeout(() => { e.hidden = true; }, ms);
 }
 
 $('shut').onclick = openCam; $('cx').onclick = closeCam; $('snap').onclick = snap;

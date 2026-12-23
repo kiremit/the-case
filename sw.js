@@ -1,4 +1,4 @@
-const V = 'case-6', SHELL = ['./', 'index.html', 'app.js', 'retro.js', 'vision.js', 'gift.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/px700.woff2', 'lib/j10.woff2', 'lib/b500.woff2'];
+const V = 'case-8', SHELL = ['./', 'index.html', 'app.js', 'retro.js', 'vision.js', 'gift.js', 'beast.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/px700.woff2', 'lib/j10.woff2', 'lib/b500.woff2'];
 const LIB = ['lib/tesseract.min.js', 'lib/worker.min.js', 'lib/tesseract-core-simd-lstm.wasm.js', 'lib/eng.traineddata.gz'];
 self.addEventListener('install', e => {
   self.skipWaiting();

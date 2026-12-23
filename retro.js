@@ -44,7 +44,7 @@ const scene = (() => {
   let xmas = SEASON, snow = false, flakes = [], white = 0, pile = [], count = 0, lastShake = 0;
   const RANG = [['yyy', 'y..', 'y..'], ['yyy', '..y', '..y'], ['..y', '..y', 'yyy'], ['y..', 'y..', 'yyy']];
   const wave = (x, a, b, s) => Math.sin(x * a + s) * b + Math.sin(x * a * 2.3 + s * 3) * b * .4;
-  const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst', 'gift'].every(i => $(i).hidden) && !document.hidden;
+  const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst', 'gift', 'crop'].every(i => $(i).hidden) && !document.hidden;
   function base() {
     W = Math.ceil(innerWidth / 3); H = Math.round(cv.clientHeight / 3); if (!W || !H) return;
     cv.width = W; cv.height = H; bg = canvas(W, H); const q = bg.getContext('2d'), P = (c, x, y, w = 1, h = 1) => { q.fillStyle = c; q.fillRect(Math.round(x), Math.round(y), w, h); };
