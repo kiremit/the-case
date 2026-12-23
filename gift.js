@@ -15,7 +15,7 @@ const extras = {
     if (!m || typeof m !== 'object') return;
     if (Array.isArray(m.hist)) { const M = new Map([...m.hist, ...mem.get('hist', [])].filter(p => p && /^\d{4}-\d\d-\d\d$/.test(p.d) && Number.isFinite(p.v)).map(p => [p.d, { d: p.d, v: p.v, n: +p.n || 0 }])); mem.set('hist', [...M.values()].sort((a, b) => a.d < b.d ? -1 : 1)); }
     if (m.pal?.name && !mem.get('pal', {}).name) mem.set('pal', { ...mem.get('pal', {}), name: String(m.pal.name).slice(0, 16) });
-    for (const k of ['troph', 'flags']) if (m[k] && typeof m[k] === 'object') mem.set(k, { ...m[k], ...mem.get(k, {}) });
+    for (const k of ['troph', 'flags']) if (m[k] && typeof m[k] === 'object') mem.set(k, { ...Object.fromEntries(Object.entries(m[k]).filter(([a, b]) => /^[a-z]{1,12}$/.test(a) && (Number.isFinite(b) || /^\d{4}-\d\d-\d\d$/.test(b))).slice(0, 60)), ...mem.get(k, {}) });
     if (typeof m.title === 'string' && m.title) { try { localStorage.title = m.title.slice(0, 24); } catch {} setTitle(savedTitle()); }
   }
 };

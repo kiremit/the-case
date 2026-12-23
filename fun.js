@@ -7,9 +7,7 @@ const fun = (() => {
 
   /* one daily price per finish, kept with the card */
   function note(c) { const P = c.ph || (c.ph = {}), d = today(); for (const [k, v] of variants(c.prices)) { const n = num(v.marketPrice) ?? num(v.midPrice) ?? num(v.lowPrice); if (n == null) continue; const L = P[k] || (P[k] = []); if (L.length && L[L.length - 1][0] === d) L[L.length - 1][1] = n; else L.push([d, n]); if (L.length > 400) L.shift(); } }
-  function euro(c, d) { const m = d.pricing?.cardmarket; if (!m) { c.eu = null; return; } const g = s => ({ a30: num(m['avg30' + s]), a7: num(m['avg7' + s]), a1: num(m['avg1' + s]), low: num(m['low' + s]) }), A = g(''), B = g('-holo'); c.eu = { n: A, h: B }; }
   const past = c => { const L = (c.ph?.[c.fin] || []).map(([d, v]) => ({ d, v })), m = market(c); if (!L.length && m != null) L.push({ d: iso(c.at || Date.now()), v: m }); if (L.length && c.first > 0 && c.added > 1e11 && iso(c.added) < L[0].d) L.unshift({ d: iso(c.added), v: c.first }); return L; };
-  const euOf = c => { const e = c.eu; if (!e) return null; const hol = /holo|reverse/i.test(c.fin), x = hol && e.h.a30 ? e.h : e.n; return x.a30 && x.a7 ? x : null; };
 
   /* a graph you can slide a finger over */
   function graph(host, H, fmt, empty) {
@@ -21,11 +19,12 @@ const fun = (() => {
   const pane = (t, v, c = '') => `<div class="gp ${c}"><div class="gh"><span>${t}</span><b class="gv">${v}</b></div><canvas></canvas><div class="gx"></div></div>`;
   /* under each card */
   function cardGraph(c) {
-    const H = past(c), e = euOf(c); if (!H.length && !e) return ''; const a = H[0], z = H[H.length - 1], d = H.length > 1 ? z.v - a.v : 0; let h = H.length ? pane('Price graph', H.length > 1 ? sg(d) : money(z.v), 'dk line') : '';
-    if (e) { const m = Math.max(e.a30, e.a7, e.a1 || 0), up = (e.a7 / e.a30 - 1) * 100; h += `<div class="gp dk"><div class="gh"><span>In Europe lately</span><b class="${up >= 0 ? 'up2' : 'dn2'}">${Math.abs(up) < 1 ? 'Steady' : (up > 0 ? 'Up ' : 'Down ') + Math.round(Math.abs(up)) + '%'}</b></div>${[['30 days', e.a30], ['7 days', e.a7], ['1 day', e.a1]].filter(x => x[1]).map(([t, v]) => `<div class="hb"><span>${t}</span><i><u style="width:${Math.max(2, v / m * 100).toFixed(1)}%"></u></i><b>&euro;${v.toFixed(2)}</b></div>`).join('')}<div class="gx"><span>Average selling price on Cardmarket</span></div></div>`; }
-    return `<div class="gs">${h}</div>`;
+    const H = past(c), a = H[0], z = H[H.length - 1], v = c.prices?.[c.fin], B = v ? [['Lowest', num(v.lowPrice)], ['Market', num(v.marketPrice)], ['Usual ask', num(v.midPrice)]].filter(x => x[1]) : []; let h = '';
+    if (H.length > 1) h += pane('Price graph', sg(z.v - a.v), 'dk line'); else if (H.length) h += `<div class="gp dk"><div class="gh"><span>Price graph</span><b>${money(z.v)}</b></div><div class="gx"><span>Starts today. The app adds a point every day you open it, so the line shows up tomorrow.</span></div></div>`;
+    if (B.length > 1) { const m = Math.max(...B.map(x => x[1])); h += `<div class="gp dk"><div class="gh"><span>US prices today</span></div>${B.map(([t, p]) => `<div class="hb${t === 'Market' ? ' mk' : ''}"><span>${t}</span><i><u style="width:${Math.max(2, p / m * 100).toFixed(1)}%"></u></i><b>${money(p)}</b></div>`).join('')}<div class="gx"><span>Market is what it really sells for on TCGplayer</span></div></div>`; }
+    return h && `<div class="gs">${h}</div>`;
   }
-  function paintCard(pg, c) { const p = pg?.querySelector('.gp.line'); if (p) graph(p, past(c), money); if (c?.cid && c.eu === undefined && navigator.onLine) { c.eu = null; once('/cards/' + encodeURIComponent(c.cid)).then(d => { euro(c, d); put(c); if (vl[cur] === c && !$('view').hidden) redo(); }).catch(() => { c.eu = undefined; }); } }
+  function paintCard(pg, c) { const p = pg?.querySelector('.gp.line'); if (p) graph(p, past(c), money); }
 
   /* ---------- trophies ---------- */
   const flags = () => mem.get('flags', {}), T = [
@@ -97,5 +96,5 @@ const fun = (() => {
   $('stc').onclick = shut; $('tbc').onclick = clear; $('bst').onclick = () => stats(); $('btb').onclick = table; $('tro').onclick = () => { $('tro').hidden = true; if (!$('view').hidden) closeView(); if (tb) clear(); stats(); $('stat').scrollTop = 1e5; };
   $('hud').onclick = () => stats(); $('hud').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stats(); } };
   addEventListener('resize', () => { if (tb && Math.abs(tb.W - $('tab').querySelector('.mat').clientWidth) > 2) clear(); });
-  return { rip, note, euro, cardGraph, paintCard, flag, check, stats, table, get tb() { return tb; }, past };
+  return { rip, note, cardGraph, paintCard, flag, check, stats, table, get tb() { return tb; }, past };
 })();
