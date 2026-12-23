@@ -1,47 +1,153 @@
 'use strict';
 /* Pixel scene for the top of the app, plus the show when a card is added. All artwork here is original. */
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const now0 = new Date(), SEASON = now0.getMonth() === 11 || (now0.getMonth() === 0 && now0.getDate() < 7);
 const BOT = {
-  y: '#ffe27a', k: '#1a1033', o: '#ff7a3d', d: '#d9502a', c: '#bff5ec', t: '#3fb8b0', p: '#fff3d6', r: '#e23d5b',
-  top: ['.....y......', '.....k......', '.kkkkkkkkkk.', '.koooooooodk', '.kccccccccdk', '.kckccckccdk', '.kccccccccdk', '.koooooooodk', '.kkkkkkkkkk.', '...kttttkppp', '.kkkttttkprp', '...kttttkppp', '...kkkkkkppp'],
-  legs: [['...kk..kk...', '..kkk.kkk...'], ['....kkkk....', '...kkkkk....']]
+  y: '#ffe27a', k: '#1a1033', o: '#ff7a3d', d: '#d9502a', c: '#bff5ec', t: '#3fb8b0', p: '#fff3d6', r: '#e23d5b', w: '#ffffff',
+  hat: ['.ww.........', '.wwrrr......', '...rrrrrr...', '..rrrrrrrr..', '.wwwwwwwwww.'], ant: ['......y.....', '......k.....'],
+  /* eyes, feet and card all point to the right, the way he walks */
+  body: ['.kkkkkkkkkk.', '.kdooooooook', '.kdcccccccck', '.kdccckcckck', '.kdcccccccck', '.kdooooooook', '.kkkkkkkkkk.', '...kttttkppp', '..kkttttkprp', '...kttttkppp', '...kkkkkkppp'],
+  legs: [['...kk..kk...', '...kkk.kkk..'], ['....kkkk....', '....kkkkk...']]
 };
+/* one robot, standing on row y */
+function drawBot(g, x, y, dir, { step = 0, blink = false, hat = false, hand = '' } = {}) {
+  const head = hat ? BOT.hat : BOT.ant, rows = [...head, ...BOT.body, ...BOT.legs[step]], h = head.length; y = Math.round(y) - rows.length; x = Math.round(x);
+  rows.forEach((r, j) => { for (let i = 0; i < 12; i++) { let k = r[i]; if (k === '.') continue; if (j === h + 3 && blink && k === 'k' && i > 2 && i < 11) k = 'c'; if (hand && j >= h + 7 && j <= h + 10 && i > 8) k = hand; g.fillStyle = BOT[k]; g.fillRect(x + (dir > 0 ? i : 11 - i), y + j, 1, 1); } });
+}
+const LIGHT = ['#ffe27a', '#ff5d6c', '#7fe3ff', '#ffa64d'];
+function drawFir(g, x, floor, sway, f) {
+  const B = (c, X, Y, w, h) => { g.fillStyle = c; g.fillRect(x + X, floor + Y, w, h); };
+  B('#5a2c33', -2, -5, 5, 5); B('#8a4a3a', -2, -5, 2, 5);
+  for (let r = 0; r < 31; r++) {
+    const t = Math.min(2, r / 10 | 0), q = r - t * 10, w = Math.round(1 + q * .82 + t * 2.4), o = Math.round(sway * (1 - r / 34)), Y = -35 + r;
+    B('#175a4c', o - w, Y, w * 2 + 1, 1); B('#2d8f68', o - w, Y, Math.max(1, w - 1), 1); if (q % 4 === 1 && w > 3) B('#49b37c', o - w + 1, Y, 3, 1);
+    if (q > 8 && r < 30) { B('#fff', o - w, Y, 4, 1); B('#d5e6ff', o + w - 3, Y, 4, 1); }
+  }
+  [[-1, -30], [3, -26], [-4, -22], [1, -19], [6, -17], [-7, -13], [-1, -11], [5, -8], [9, -6], [-9, -6], [-4, -6]].forEach(([X, Y], i) => { const on = (i + (f >> 3)) % 3; B(on ? LIGHT[i % 4] : '#7a4a5e', X + Math.round(sway * -Y / 38), Y, 2, 2); });
+  const s = Math.round(sway); for (const [X, Y, w] of [[0, -40, 1], [-1, -39, 3], [-3, -38, 7], [-2, -37, 5], [-2, -36, 2], [1, -36, 2]]) B((f >> 3) % 4 ? '#ffe27a' : '#fff', X + s, Y, w, 1);
+}
+function drawOak(g, x, floor, sway) {
+  const B = (c, X, Y, w, h) => { g.fillStyle = c; g.fillRect(x + X + (Y < -16 ? Math.round(sway) : 0), floor + Y, w, h); };
+  B('#5a2c33', -2, -15, 5, 15); B('#8a4a3a', -2, -15, 2, 15); B('#5a2c33', -4, -2, 9, 2);
+  for (const q of [[-8, -36, 17, 5], [-12, -31, 25, 8], [-13, -23, 27, 7], [-9, -16, 19, 3]]) B('#1f6f5c', ...q);
+  for (const q of [[-7, -36, 11, 3], [-11, -31, 12, 5], [-12, -23, 8, 3], [2, -26, 6, 2]]) B('#49b37c', ...q);
+  for (const [X, Y] of [[-3, -28], [6, -21], [3, -33], [-8, -19]]) B('#ffbd59', X, Y, 2, 2);
+}
+const WRAP = [['#e23d5b', '#ffe27a'], ['#3f8fe0', '#fff'], ['#7b4fd0', '#ff9ad5'], ['#ffbd3d', '#e23d5b'], ['#2fa36b', '#fff3d6']];
+/* a present, standing on row y */
+function drawGift(g, x, y, i) { const [a, b] = WRAP[i % 5]; x = Math.round(x); y = Math.round(y); const B = (c, X, Y, w, h) => { g.fillStyle = c; g.fillRect(x + X, y + Y, w, h); }; B(BOT.k, -1, -8, 10, 8); B(a, 0, -7, 8, 6); B(b, 3, -7, 2, 6); B(b, 0, -5, 8, 1); B(b, 1, -9, 2, 2); B(b, 5, -9, 2, 2); }
+
 const scene = (() => {
   const cv = $('sky'), g = cv.getContext('2d'); let W = 0, H = 0, bg = null, bx = 20, dir = 1, wait = 0, hop = 0, f = 0, last = 0;
+  /* the throw: aim, fly, back, fetch */
+  let act = '', n = 0, want = false, loud = false, bits = [], prize = null, shake = 0, boom = null, spark = 0;
+  let xmas = SEASON, snow = false, flakes = [], white = 0, pile = [], count = 0, lastShake = 0;
+  const RANG = [['yyy', 'y..', 'y..'], ['yyy', '..y', '..y'], ['..y', '..y', 'yyy'], ['y..', 'y..', 'yyy']];
   const wave = (x, a, b, s) => Math.sin(x * a + s) * b + Math.sin(x * a * 2.3 + s * 3) * b * .4;
+  const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst'].every(i => $(i).hidden) && !document.hidden;
   function base() {
     W = Math.ceil(innerWidth / 3); H = Math.round(cv.clientHeight / 3); if (!W || !H) return;
     cv.width = W; cv.height = H; bg = canvas(W, H); const q = bg.getContext('2d'), P = (c, x, y, w = 1, h = 1) => { q.fillStyle = c; q.fillRect(Math.round(x), Math.round(y), w, h); };
     /* evening sky in flat bands, with dithered edges */
     const S = ['#27174f', '#3b1d63', '#6a2770', '#a83a6d', '#e25a5a', '#ff8a4c', '#ffbd59'], floor = H - 11, bh = Math.ceil(floor / S.length);
     S.forEach((c, i) => { P(c, 0, i * bh, W, bh + 1); if (i) for (let x = 0; x < W; x += 2) { P(S[i - 1], x, i * bh); P(S[i - 1], x + 1, i * bh + 1); } });
-    const sx = Math.round(W * .74), sy = Math.round(floor * .66), R = 19;
+    const sx = Math.round(W * .56), sy = Math.round(floor * .7), R = 17;
     for (let y = -R; y <= R; y++) { const w = Math.round(Math.sqrt(R * R - y * y)); if (y > 2 && y % 4 === 0) continue; P(y < -6 ? '#fff0b0' : y < 5 ? '#ffe27a' : '#ffd05e', sx - w, sy + y, w * 2); }
-    for (let x = 0; x < W; x++) { const h = Math.round(20 + wave(x, .05, 6, 1)); P('#5b2a6e', x, floor - h, 1, h); }
+    for (let x = 0; x < W; x++) { const h = Math.round(20 + wave(x, .05, 6, 1)); P('#5b2a6e', x, floor - h, 1, h); if (xmas && h > 22) P('#e9d9ff', x, floor - h, 1, h - 22 > 2 ? 2 : 1); }
     for (let x = 0; x < W; x++) { const h = Math.round(11 + wave(x, .08, 4, 4)); P('#2c2459', x, floor - h, 1, h); if (h > 11) P('#46367d', x, floor - h); }
-    for (let i = 0, x = 4; x < W; x += 9 + (i * 7) % 13, i++) { const t = 7 + (i * 5) % 6; for (let k = 0; k < t; k++) P('#18143c', x - (k >> 1), floor - t + k, (k >> 1) * 2 + 1); }
-    P('#18143c', 0, floor - 1, W, 1); P('#3fb8b0', 0, floor, W, 2); P('#2a8a8c', 0, floor + 2, W, 1);
+    for (let i = 0, x = 4; x < W; x += 9 + (i * 7) % 13, i++) { const t = 7 + (i * 5) % 6; for (let k = 0; k < t; k++) P(xmas && k < 2 ? '#cfd8ff' : '#18143c', x - (k >> 1), floor - t + k, (k >> 1) * 2 + 1); }
+    P('#18143c', 0, floor - 1, W, 1); P(xmas ? '#f4f8ff' : '#3fb8b0', 0, floor, W, 2); P(xmas ? '#a9c4ee' : '#2a8a8c', 0, floor + 2, W, 1);
     for (let y = 3; y < 11; y++) for (let x = 0; x < W; x++) P(((x >> 2) + (y >> 2)) % 2 ? '#145566' : '#0f4355', x, floor + y);
+  }
+  function burst(k) { const T = tx(), fl = H - 11; for (let i = 0; i < k; i++) bits.push({ x: T - 13 + Math.random() * 26, y: fl - 34 + Math.random() * 26, v: .5 + Math.random() * .8, p: i, c: xmas ? (i % 3 ? '#fff' : '#49b37c') : i % 4 ? '#49b37c' : '#ffbd59' }); }
+  function play() {
+    n++; const T = tx(), fl = H - 11, hx = T - 9, hy = fl - 22, sx = bx + 12, sy = fl - 8;
+    if (act === 'aim' && n > 5) { act = 'fly'; n = 0; if (loud) beep([[420, 0, .06], [560, .06, .06], [420, .14, .06], [560, .2, .06], [420, .28, .06], [560, .34, .06]], .06, 'triangle', .05); }
+    else if (act === 'fly') { const k = Math.min(1, n / 10); boom = { x: sx + (hx - sx) * k, y: sy + (hy - sy) * k - Math.sin(k * Math.PI) * 14 }; if (k === 1) { act = 'back'; n = 0; shake = 10; prize = { x: T - 14, y: fl - 16, t: 0, i: f % 5 }; burst(12); if (loud) beep([[110, 0, .16], [80, .05, .2]], .2, 'sawtooth', .06); } }
+    else if (act === 'back') { const k = Math.min(1, n / 10); boom = { x: hx + (sx - hx) * k, y: hy + (sy - hy) * k + Math.sin(k * Math.PI) * 5 }; if (k === 1) { boom = null; act = 'fetch'; n = 0; } }
+    else if (act === 'fetch' && prize) { dir = 1; bx += 2; if (bx + 11 >= prize.x || n > 200) { prize = null; act = ''; hop = 9; spark = 8; wait = 9; if (loud) beep([[659, 0], [784, .07], [988, .14, .2]]); loud = false; } }
+    if (prize && prize.y < fl) { prize.t++; prize.y = Math.min(fl, prize.y + 1.4); prize.x -= .8; }
   }
   function draw() {
     if (!bg) return; g.drawImage(bg, 0, 0); const floor = H - 11;
     for (let i = 0; i < 16; i++) { const x = (i * 47 + 11) % W, y = (i * 29) % Math.round(floor * .42); if ((f + i * 5) % 24 > 4) { g.fillStyle = i % 3 ? '#c9b6ff' : '#fff'; g.fillRect(x, y, 1, 1); } }
     for (let i = 0; i < 3; i++) { const x = ((i * 61 + f * (.12 + i * .05)) % (W + 40)) - 30, y = 16 + i * 11; g.fillStyle = i ? '#ff9c86' : '#ffd0a8'; for (const [a, b, w] of [[4, 0, 9], [1, 1, 17], [0, 2, 22]]) g.fillRect(Math.round(x + a), y + b, w, 1); }
-    const rows = BOT.top.concat(BOT.legs[wait || calm.matches ? 0 : (f >> 1) % 2]), jump = hop ? Math.round(Math.sin(hop / 9 * Math.PI) * 13) : 0, by = floor - rows.length + 1 - jump - (!wait && !hop && f % 4 === 0 ? 1 : 0);
-    const blink = f % 34 < 2;
-    rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { let k = r[x]; if (k === '.') continue; if (blink && y === 5 && k === 'k' && x > 1 && x < 8) k = 'c'; g.fillStyle = BOT[k]; g.fillRect(Math.round(bx) + (dir > 0 ? x : r.length - 1 - x), by + y, 1, 1); } });
+    const sway = shake ? (shake % 2 ? 1 : -1) * (shake > 4 ? 3 : 1.5) : 0; if (shake) shake--;
+    (xmas ? drawFir : drawOak)(g, tx(), floor, sway, f);
+    for (const p of pile) { if (p.y < floor + p.z) { p.v += .35; p.y = Math.min(floor + p.z, p.y + p.v); p.x += p.d; if (p.y === floor + p.z && p.v > 1.6) { p.v *= -.35; p.y += p.v; p.d *= .5; } } drawGift(g, p.x, p.y, p.i); }
+    bits = bits.filter(l => (l.y += l.v) < floor); for (const l of bits) { g.fillStyle = l.c; g.fillRect(Math.round(l.x + Math.sin((l.y + l.p) * .5) * 2), Math.round(l.y), l.p % 3 ? 1 : 2, 1); }
+    if (prize) { if (xmas) drawGift(g, prize.x, prize.y, prize.i); else { const x = Math.round(prize.x), y = Math.round(prize.y) - 8, a = prize.y >= floor ? 0 : (prize.t >> 1) % 2; g.fillStyle = BOT.k; g.fillRect(x - 1, y - 1, a ? 5 : 7, 9); g.fillStyle = BOT.p; g.fillRect(x, y, a ? 3 : 5, 7); g.fillStyle = BOT.r; g.fillRect(x + 1, y + 1, a ? 1 : 3, 3); } }
+    const moving = !wait && !calm.matches && (!act || act === 'fetch'), step = moving ? (f >> 1) % 2 : 0, jump = hop ? Math.round(Math.sin(hop / 9 * Math.PI) * 13) : 0;
+    drawBot(g, bx, floor + 1 - jump, dir, { step, blink: f % 34 < 2, hat: xmas, hand: act === 'aim' ? 'y' : act && act !== 'fetch' ? 't' : '' });
+    if (boom) RANG[f % 4].forEach((q, y) => [...q].forEach((k, x) => { if (k === 'y') { g.fillStyle = x + y === 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(boom.x) + x * 2 - 3, Math.round(boom.y) + y * 2 - 3, 2, 2); } }));
+    if (spark) { spark--; for (let i = 0; i < 8; i++) { const a = i * .785, d = (8 - spark) * 1.6; g.fillStyle = i % 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(bx + 6 + Math.cos(a) * d), Math.round(floor - 12 - jump + Math.sin(a) * d), 1, 1); } }
+    if (snow) {
+      if (flakes.length < 90) flakes.push({ x: Math.random() * W, y: -2, v: .5 + Math.random() * .9, p: Math.random() * 6, s: Math.random() < .25 ? 2 : 1 });
+      white = Math.min(4, white + .012); g.fillStyle = '#fff'; for (let x = 0; x < W; x++) { const h = Math.round(white + Math.sin(x * .3) * .6); if (h > 0) g.fillRect(x, floor - h + 1, 1, h); }
+      for (const k of flakes) { k.y += k.v; k.x += Math.sin(f * .08 + k.p) * .4; if (k.y > floor) { k.y = -2; k.x = Math.random() * W; } g.fillRect(Math.round(k.x), Math.round(k.y), k.s, k.s); }
+    }
   }
   function tick(t) {
     requestAnimationFrame(tick);
-    if (t - last < 110 || document.hidden || !$('cam').hidden || !$('view').hidden || scrollY > 260) return; last = t; f++;
-    if (hop) hop--; if (wait) wait--; else if (!calm.matches) { bx += dir * 1.1; if (bx > W - 16) dir = -1; if (bx < 3) dir = 1; if (f % 90 === 0) wait = 14; }
-    if (calm.matches && f > 1 && !hop) return; draw();
+    if (t - last < (act || want || shake || pile.some(p => p.y < H - 11) ? 65 : 110) || document.hidden || !$('cam').hidden || !$('view').hidden || !$('xm').hidden || scrollY > 260) return; last = t; f++;
+    if (hop) hop--; if (wait) wait--; else if (act) play();
+    else if (want) { if (bx > W * .4) { dir = -1; bx -= 2; } else { want = false; act = 'aim'; n = 0; dir = 1; } }
+    else if (!calm.matches) { if (f % 260 === 60) want = true; bx += dir * 1.1; if (bx > W - 52) dir = -1; if (bx < 3) dir = 1; if (f % 90 === 0 && !want) wait = 14; }
+    if (calm.matches && f > 1 && !hop && !shake && !bits.length && !pile.some(p => p.y < H - 11)) return; draw();
   }
-  cv.onclick = () => { hop = 9; beep([[523, 0], [784, .07]], .07); };
+  /* the secret: shake the tree by hand or shake the phone. Snow after 4, the message after 8 */
+  const BELL = [523, 587, 659, 784, 880, 988, 1175, 1319];
+  function shakeTree() {
+    const t = performance.now(); if (t - lastShake < 260 || !idle()) return; if (t - lastShake > 7000) count = 0; lastShake = t;
+    if (!xmas) { xmas = true; base(); }
+    count++; shake = 10; burst(8); pile.push({ x: tx() - 14 + Math.random() * 22, y: H - 30, v: 0, d: Math.random() * 1.6 - 1.1, z: (pile.length * 2) % 3, i: count + pile.length }); if (pile.length > 7) pile.shift();
+    beep([[BELL[Math.min(7, count - 1)], 0, .22], [BELL[Math.min(7, count - 1)] * 2, .02, .16]], .2, 'triangle', .07); navigator.vibrate?.(20);
+    if (count === 4) snow = true;
+    if (count >= 8) { count = 0; hop = 9; setTimeout(() => { if (idle()) greet(); }, 900); }
+  }
+  let feel = false, moved = 0, prev = null;
+  const onMove = e => { const a = e.accelerationIncludingGravity; if (!a || a.x == null) return; if (prev && Math.abs(a.x - prev.x) + Math.abs(a.y - prev.y) + Math.abs(a.z - prev.z) > 24 && idle()) { if (scrollY > 120) scrollTo({ top: 0 }); shakeTree(); } prev = { x: a.x, y: a.y, z: a.z }; };
+  async function askMotion() {
+    if (feel || !self.DeviceMotionEvent) return; feel = true;
+    try { if (!DeviceMotionEvent.requestPermission || await DeviceMotionEvent.requestPermission() === 'granted') addEventListener('devicemotion', onMove); } catch { feel = false; }
+  }
+  if (self.DeviceMotionEvent && !DeviceMotionEvent.requestPermission) askMotion();
+  const onTree = e => { const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H; return x > W - 38 && y > H - 54; };
+  let rub = null;
+  cv.addEventListener('pointerdown', e => { if (!onTree(e)) return; rub = { x: e.clientX, d: 0 }; cv.setPointerCapture?.(e.pointerId); shakeTree(); });
+  cv.addEventListener('pointermove', e => { if (!rub) return; const d = e.clientX - rub.x; if (Math.abs(d) < 14) return; const s = Math.sign(d); if (s !== rub.d) { rub.d = s; shakeTree(); } rub.x = e.clientX; });
+  for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, () => { rub = null; });
+  cv.onclick = e => { if (onTree(e)) { askMotion(); return; } if (calm.matches || act || want) { hop = 9; beep([[523, 0], [784, .07]], .07); return; } wait = 0; want = loud = true; };
   addEventListener('resize', () => { if (Math.ceil(innerWidth / 3) !== W) { base(); draw(); } });
   base(); draw(); requestAnimationFrame(tick);
-  return { hop: () => { hop = 9; } };
+  return { hop: () => { hop = 9; if (!calm.matches && !act) want = true; } };
 })();
+
+/* ---------- the Christmas message ---------- */
+function greet() {
+  const el = $('xm'), cv = el.querySelector('canvas'), g = cv.getContext('2d'); el.hidden = false; el.classList.remove('out'); document.body.style.overflow = 'hidden';
+  const Z = 4, W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), floor = Math.round(H * .87), still = calm.matches; let f = 0, last = 0, on = true;
+  const fl = Array.from({ length: Math.min(260, W * 1.6 | 0) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, v: .35 + Math.random() * 1.1, p: Math.random() * 6, s: i % 5 ? 1 : 2 }));
+  const big = canvas(40, 46), bot = canvas(14, 24);
+  const paint = () => {
+    const S = ['#0d1238', '#141a4c', '#1c2461', '#273277', '#35448f'], bh = Math.ceil(floor / S.length); S.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * bh, W, bh + 1); g.fillStyle = S[Math.max(0, i - 1)]; if (i) for (let x = 0; x < W; x += 2) { g.fillRect(x, i * bh, 1, 1); g.fillRect(x + 1, i * bh + 1, 1, 1); } });
+    for (let i = 0; i < 30; i++) if ((f + i * 7) % 40 > 6) { g.fillStyle = i % 4 ? '#aebcff' : '#fff'; g.fillRect((i * 37 + 9) % W, (i * 53 + 5) % Math.round(floor * .7), 1, 1); }
+    for (let x = 0; x < W; x++) { const h = Math.round(12 + Math.sin(x * .07 + 2) * 6 + Math.sin(x * .17) * 2); g.fillStyle = '#5a6fbd'; g.fillRect(x, floor - h, 1, h); g.fillStyle = '#dfe9ff'; g.fillRect(x, floor - h, 1, 2); }
+    for (let x = 0; x < W; x++) { const h = Math.round(Math.sin(x * .09) * 2); g.fillStyle = '#fff'; g.fillRect(x, floor + h, 1, H); g.fillStyle = '#c6d9fb'; g.fillRect(x, floor + h + 9, 1, 2); }
+    const q = big.getContext('2d'); q.clearRect(0, 0, 40, 46); drawFir(q, 20, 45, 0, f); g.imageSmoothingEnabled = false; const cx = Math.round(W * .58); g.drawImage(big, cx - 40, floor - 88, 80, 92);
+    drawGift(g, cx - 32, floor + 7, 0); drawGift(g, cx + 18, floor + 8, 1); drawGift(g, cx + 6, floor + 11, 3); drawGift(g, cx - 17, floor + 12, 2); drawGift(g, cx + 29, floor + 12, 4);
+    const b = bot.getContext('2d'); b.clearRect(0, 0, 14, 24); drawBot(b, 1, 23, 1, { blink: f % 34 < 2, hat: true }); g.drawImage(bot, Math.max(1, cx - 68), floor - 36 - (still ? 0 : Math.round(Math.abs(Math.sin(f * .22)) * 5)), 28, 48);
+    g.fillStyle = '#fff'; for (const k of fl) { if (!still) { k.y += k.v; k.x += Math.sin(f * .07 + k.p) * .4; if (k.y > H) { k.y = -2; k.x = Math.random() * W; } } g.fillRect(Math.round(k.x), Math.round(k.y), k.s, k.s); }
+  };
+  (function loop(t) { if (!on) return; requestAnimationFrame(loop); if (t - last < 60) return; last = t; if (still && f) return; f++; paint(); })(performance.now());
+  const h = el.querySelector('h2'), p = el.querySelector('p'), txt = 'Merry Christmas, Vinny!'; h.setAttribute('aria-label', txt); p.style.opacity = 0;
+  h.innerHTML = txt.split(' ').map(w => `<span>${[...w].map(c => `<i>${c}</i>`).join('')}</span>`).join(' ');
+  const L = [...h.querySelectorAll('i')]; L.forEach((c, i) => { c.style.animationDelay = still ? '0s' : 300 + i * 75 + 'ms'; });
+  const done = setTimeout(() => { p.style.opacity = 1; }, still ? 0 : 500 + L.length * 75);
+  /* a short bell tune written for this */
+  beep([[784, 0], [988, .22], [1175, .44], [1047, .66], [880, .88], [988, 1.1], [784, 1.32], [659, 1.54], [784, 1.76], [1175, 1.98], [1568, 2.2, .9], [392, 0, .5], [440, .88, .5], [330, 1.54, .4], [392, 2.2, .9]], .34, 'triangle', .06);
+  const t0 = performance.now(); el.onclick = () => { if (performance.now() - t0 < 1200) return; on = false; clearTimeout(done); el.onclick = null; el.hidden = true; document.body.style.overflow = ''; };
+}
 
 /* ---------- small chip sounds, made on the spot ---------- */
 let ac;
@@ -93,3 +199,24 @@ function show3(c, { copies, before, after }) {
     })(t0);
   });
 }
+
+/* ---------- the name at the top belongs to the player ---------- */
+const TITLE = 'Vinnys Pokemons';
+function setTitle(name) {
+  const w = name.split(/\s+/).filter(Boolean); let lines = [name], best = name.length;
+  for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' '), b = w.slice(i).join(' '), m = Math.max(a.length, b.length); if (m < best) { best = m; lines = [a, b]; } }
+  const t = $('ttl'); t.replaceChildren(...lines.flatMap((x, i) => i ? [document.createElement('br'), x] : [x]));
+  t.style.fontSize = `min(64px, 12.6vw, ${(100 / (best * .62)).toFixed(1)}vw)`; t.setAttribute('aria-label', name + ', tap to change the name'); document.title = name;
+  document.querySelector('meta[name=apple-mobile-web-app-title]').content = name;
+}
+const savedTitle = () => { try { return localStorage.title || TITLE; } catch { return TITLE; } };
+setTitle(savedTitle());
+$('ttl').onclick = () => {
+  relink = null; shot = null;
+  $('slip').innerHTML = '<h2>Name your collection</h2><p>It shows at the top of the app.</p><form class="sf" id="nf"><input id="nn" maxlength="24" aria-label="Name of your collection" autocomplete="off" autocapitalize="words"><button class="btn or">Save</button></form><div class="stack"><button class="btn wh" id="nx">Cancel</button></div>';
+  $('sheet').hidden = false; $('nn').value = savedTitle(); $('nn').focus(); $('nn').select(); $('nx').onclick = closeSlip;
+  $('nf').onsubmit = e => {
+    e.preventDefault(); const v = $('nn').value.replace(/\s+/g, ' ').trim() || TITLE;
+    try { localStorage.title = v; } catch {} setTitle(v); closeSlip(); beep(ARP); $('ttl').classList.remove('pop'); void $('ttl').offsetWidth; $('ttl').classList.add('pop');
+  };
+};

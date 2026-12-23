@@ -31,8 +31,8 @@ input,select{font-size:16px;min-height:46px;border:0;border-radius:3px;backgroun
 .btn.or{background:var(--or);color:#111}.btn.wh{background:#e6e8e7;color:#111}
 
 header{position:relative;height:calc(var(--t) + 246px);overflow:hidden;background:#27174f}
-#sky{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
-header h1{font-family:PX,BC,monospace;font-variant-ligatures:none;position:absolute;left:16px;top:calc(var(--t) + 14px);font-size:clamp(40px,12.6vw,64px);line-height:.86;color:#fff3d6;text-shadow:3px 3px 0 #e23d5b,6px 6px 0 #1a1033;pointer-events:none}
+#sky{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+header h1{font-family:PX,BC,monospace;font-variant-ligatures:none;position:absolute;left:16px;top:calc(var(--t) + 14px);font-size:clamp(40px,12.6vw,64px);line-height:.86;color:#fff3d6;text-shadow:3px 3px 0 #e23d5b,6px 6px 0 #1a1033}#ttl{display:block;text-align:left;line-height:.86;text-shadow:inherit;min-height:44px;max-width:calc(100vw - 24px)}#ttl.pop{animation:bump .35s steps(6)}
 .hud{margin:-14px 14px 0;position:relative;background:var(--k);padding:12px 14px 13px;display:grid;grid-template-columns:auto 1fr;gap:9px 14px;align-items:center}
 .hud b{font:700 40px/.8 BC;color:#ffe27a}.hud span{font-size:15px;color:#d9cfff}.hud .v{text-align:right}.hud .v b{display:block}
 .xp{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:14px}.xp i{background:#3b2f66}.xp i.on{background:#3fb8b0;box-shadow:inset 0 4px 0 #8cf0e2}
@@ -75,6 +75,11 @@ main{padding:22px 0 calc(var(--b) + 150px)}
 .landed .stage{animation:shake .32s steps(6)}@keyframes shake{20%{transform:translate(-9px,7px)}45%{transform:translate(8px,-6px)}70%{transform:translate(-5px,3px)}}
 .landed .word{opacity:1;animation:bump .3s steps(5)}.landed .nm3,.landed .pr3,.landed .lv{opacity:1}@keyframes bump{0%{transform:scale(2)}60%{transform:scale(.92)}}
 .landed .face i{animation:sweep 1s .15s steps(20) both}@keyframes sweep{to{transform:translateX(90%)}}
+#xm{z-index:11;background:#0d1238;color:#fff}#xm canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#xm div{position:absolute;left:16px;right:16px;top:calc(var(--t) + 6vh);text-align:center}
+#xm h2{font:700 min(13.5vw,8.4vh,76px)/.95 PX,BC,monospace;font-variant-ligatures:none;color:#fff3d6;text-shadow:3px 3px 0 #e23d5b,6px 6px 0 #0a0d2b}#xm h2 span{display:inline-block}#xm h2 i{font-style:normal;display:inline-block;animation:letter .32s steps(5) both}
+@keyframes letter{0%{opacity:0;transform:translateY(-34px)}70%{opacity:1;transform:translateY(5px)}100%{opacity:1;transform:none}}
+#xm p{font:700 min(10vw,46px)/1 BC;color:#ffe27a;text-shadow:3px 3px 0 #0a0d2b;margin-top:14px;transition:opacity .5s steps(5)}
 #pop.still,#pop.still *{animation:none!important}
 
 .full{position:fixed;inset:0 0 auto;height:var(--H,100vh);z-index:5;overflow:hidden}
@@ -115,12 +120,13 @@ main{padding:22px 0 calc(var(--b) + 150px)}
 </style>
 </head>
 <body>
-<header><canvas id="sky" aria-hidden="true"></canvas><h1>Vinnys<br>Pokemons</h1></header>
+<header><canvas id="sky" aria-hidden="true"></canvas><h1><button id="ttl">Vinnys<br>Pokemons</button></h1></header>
 <div class="hud"><span>Level <b id="lvl">1</b></span><span class="v"><b id="sum">$0</b></span><span id="cnt">0 cards</span><span class="xp" id="xp" role="img"></span></div>
 <div class="find" id="find"><input id="q" type="search" placeholder="Find a card" aria-label="Find a card"><select id="so" aria-label="Sort"><option value="new">Newest</option><option value="val">Value</option><option value="name">Name</option><option value="set">Set</option></select><button id="more" aria-label="Options">&#8943;</button></div>
 <main id="main"></main>
 <button id="shut"><svg width="30" height="26" viewBox="0 0 15 13" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4 0h6v2h5v11H0V2h4zM5 5v5h5V5z"/></svg>Scan card</button>
 <div id="pop" hidden></div>
+<div id="xm" class="full" role="dialog" aria-modal="true" aria-label="Christmas message" hidden><canvas aria-hidden="true"></canvas><div><h2></h2><p>from Tolga</p></div></div>
 
 <div class="full" id="view" hidden><div class="bar"><button id="vx">Back</button><span id="vn"></span></div><div id="strip"></div></div>
 

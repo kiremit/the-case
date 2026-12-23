@@ -61,7 +61,8 @@ function applyCard(c, d) {
   c.cid = d.id; c.name = d.name; c.no = String(d.localId ?? '');
   c.set = d.set?.name || ''; c.of = d.set?.cardCount?.official || 0; c.rar = d.rarity || '';
   c.prices = pr; c.at = Date.now();
-  if (!pr[c.fin]) c.fin = Object.keys(pr)[0] || '';
+  /* 1st Edition is rare and pricey, so it is only used when picked by hand */
+  if (!pr[c.fin]) { const K = Object.keys(pr), std = K.filter(k => !/1st|first/i.test(k)), ok = std.length ? std : K; c.fin = ok.find(k => num(pr[k].marketPrice)) || ok[0] || ''; }
 }
 async function refresh(force) {
   const old = cards.filter(c => c.cid && (force || Date.now() - (c.at || 0) > DAY));
