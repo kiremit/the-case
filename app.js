@@ -59,7 +59,7 @@ const once = p => {
 function applyCard(c, d) {
   const pr = Object.fromEntries(variants(d.pricing?.tcgplayer));
   c.cid = d.id; c.name = d.name; c.no = String(d.localId ?? '');
-  c.set = d.set?.name || ''; c.of = d.set?.cardCount?.official || 0; c.rar = d.rarity || '';
+  c.set = d.set?.name || ''; c.of = d.set?.cardCount?.official || 0; c.rar = d.rarity || ''; c.type = d.types?.[0] || d.category || '';
   c.prices = pr; c.at = Date.now();
   /* 1st Edition is rare and pricey, so it is only used when picked by hand */
   if (!pr[c.fin]) { const K = Object.keys(pr), std = K.filter(k => !/1st|first/i.test(k)), ok = std.length ? std : K; c.fin = ok.find(k => num(pr[k].marketPrice)) || ok[0] || ''; }
@@ -101,12 +101,12 @@ function catalog() {
     const [list, sets, pocket] = await Promise.all([kept('/cards', 60000), kept('/sets', 30000), kept('/series/tcgp', 15000).catch(() => null)]);
     /* the phone game's cards don't exist on paper */
     const digital = new Set((pocket?.sets || []).map(x => x.id)), S = new Map(sets.map(x => [x.id, x]));
-    const all = [], byName = new Map(), byNo = new Map(), byCore = new Map(), push = (m, k, v) => { const a = m.get(k); a ? a.push(v) : m.set(k, [v]); };
+    const all = [], byName = new Map(), byNo = new Map(), byCore = new Map(), byId = new Map(), push = (m, k, v) => { const a = m.get(k); a ? a.push(v) : m.set(k, [v]); };
     for (const c of list) {
       const id = String(c.id), sid = id.slice(0, id.lastIndexOf('-')), st = S.get(sid);
       if (digital.has(sid) || /\/tcgp\//.test(c.image || '') || (!pocket && /^([AB]\d+[a-z]?|P-[AB])$/.test(sid))) continue;
       const o = { id, name: c.name, no: String(c.localId), set: st?.name || '', of: st?.cardCount?.official || 0, img: /^https:\/\/assets\.tcgdex\.net\//.test(c.image || '') ? c.image + '/low.webp' : '' };
-      all.push(o); push(byName, norm(o.name), o);
+      all.push(o); byId.set(id.toLowerCase(), o); push(byName, norm(o.name), o);
       for (const w of new Set(core(o.name).split(' '))) push(byCore, w, o);
       if (/^\d+$/.test(o.no) && o.of) push(byNo, +o.no + '/' + o.of, o);
     }
@@ -114,7 +114,7 @@ function catalog() {
     /* bare names too, because suffix logos are rarely readable */
     const seen = new Set(names.map(n => n.k));
     for (const c of all) { const k = norm(core(c.name)); if (k.length > 2 && !seen.has(k)) { seen.add(k); names.push({ k, name: core(c.name) }); } }
-    return { all, byName, byNo, byCore, names };
+    return { all, byName, byNo, byCore, byId, names };
   })().catch(e => { cat = null; throw e; });
 }
 const kin = (C, name) => { const w = core(name).split(' '); return (C.byCore.get(w[0]) || []).filter(c => { const k = core(c.name).split(' '); return w.every(x => k.includes(x)); }); };
@@ -137,60 +137,44 @@ function bestNames(C, lines) {
       if (t.length < 5 && t !== x.k) continue;
       const s = alike(t, x.k); if (s < .74) continue;
       const v = s + Math.min(h, .034) * 14 + Math.min(x.k.length, 12) * .01, o = found.get(x.k);
-      if (!o || o.v < v) found.set(x.k, { v, s, h, name: x.name });
+      if (!o || o.v < v) found.set(x.k, { v, s, h, k: x.k.length, name: x.name });
     }
   }
   return [...found.values()].sort((a, b) => b.v - a.v);
 }
 
 /* ---------- comparing the photo with catalog pictures ---------- */
-const GW = 16, GH = 22, GN = GW * GH;
-const gcv = document.createElement('canvas'); gcv.width = GW; gcv.height = GH;
-const gx = gcv.getContext('2d', { willReadFrequently: true });
-function grid(src, x, y, w, h) {
-  gx.fillStyle = '#777'; gx.fillRect(0, 0, GW, GH); gx.imageSmoothingQuality = 'high'; gx.drawImage(src, x, y, w, h, 0, 0, GW, GH);
-  const d = gx.getImageData(0, 0, GW, GH).data, o = new Float32Array(GN * 3);
-  for (let c = 0; c < 3; c++) {
-    let m = 0, v = 0; for (let i = 0; i < GN; i++) m += d[i * 4 + c]; m /= GN;
-    for (let i = 0; i < GN; i++) { const q = d[i * 4 + c] - m; o[c * GN + i] = q; v += q * q; }
-    v = Math.sqrt(v * 3) || 1; for (let i = 0; i < GN; i++) o[c * GN + i] /= v;
-  }
-  return o;
-}
 /* step down in halves so small copies stay clean */
 function smaller(src, w) { let c = src; while (c.width > w * 2) { const n = canvas(c.width >> 1, c.height >> 1); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); c = n; } const n = canvas(w, Math.round(src.height * w / src.width)); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); return n; }
-function views(sc) {
-  const k = 72 / sc.box.w, s = smaller(sc.cv, Math.round(sc.cv.width * k)), b = sc.box, out = [];
-  for (const z of [.7, .76, .82, .88, .94, 1, 1.07]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
-    const w = b.w * z, h = b.h * z, x = b.x + (b.w - w) / 2 + i * b.w * .035, y = b.y + (b.h - h) / 2 + j * b.w * .035;
-    out.push({ r: { x, y, w, h }, g: grid(s, x * k, y * k, w * k, h * k) });
-  }
-  return out;
-}
 const pics = new Map();
 function picGrid(c) {
   if (!c.img) return null;
   if (!pics.has(c.img)) pics.set(c.img, (async () => {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
-    try { const r = await fetch(c.img, { signal: ctl.signal }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()), i = new Image(); i.src = u; try { await i.decode(); return grid(smaller(i.width ? toCv(i) : 0, 64), 0, 0, 64, Math.round(64 * i.height / i.width)); } finally { URL.revokeObjectURL(u); } }
+    try { const r = await fetch(c.img, { signal: ctl.signal }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()), i = new Image(); i.src = u; try { await i.decode(); return refOf(toCv(i)); } finally { URL.revokeObjectURL(u); } }
     catch { pics.delete(c.img); return null; } finally { clearTimeout(t); }
   })());
   return pics.get(c.img);
 }
 function toCv(i) { const c = canvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); return c; }
+/* a quick look at everything, then the best dozen are lined up exactly */
 async function compare(sc, L, on) {
-  const V = views(sc), todo = L.slice(0, 180); let fails = 0, done = 0;
+  const wide = Math.hypot(sc.quad[1][0] - sc.quad[0][0], sc.quad[1][1] - sc.quad[0][1]), P = pixels(sc.cv, Math.max(40, Math.round(sc.cv.width * 60 / wide))), q0 = sc.quad.map(p => p.map(v => v * P.k)), b0 = boxQuad(sc.box).map(p => p.map(v => v * P.k)), V = [];
+  const view = q => V.push({ q, g: lookAt(P, q, new Float32Array(FN * 3)) });
+  for (const z of [.9, .95, 1, 1.05, 1.1]) for (const x of [-.03, 0, .03]) for (const y of [-.03, 0, .03]) view(grow(q0, z, x, y));
+  if (sc.sure < .6) for (const z of [.72, .8, .88, .96, 1.04]) for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) view(grow(b0, z, x * .045, y * .045));
+  const todo = L.slice(0, 180), all = todo.length; let fails = 0, done = 0;
   const work = async () => {
     for (let c; (c = todo.shift());) {
       if (sc.job !== job) return;
-      const g = await picGrid(c); on?.(++done / Math.min(L.length, 180));
-      if (!g) { if (++fails > 7 && fails === done) todo.length = 0; continue; }
-      let best = -1, r = null;
-      for (const v of V) { let s = 0; for (let i = 0; i < g.length; i++) s += g[i] * v.g[i]; if (s > best) { best = s; r = v.r; } }
-      c.look = best; c.rect = r;
+      const g = await picGrid(c); on?.(++done / all);
+      if (!g) { if (c.img && ++fails > 7 && fails === done) todo.length = 0; continue; }
+      c.ref = g; let best = -1; for (const v of V) { const s = dot(g, v.g); if (s > best) { best = s; c.at = v.q; } } c.look = best;
     }
   };
   await Promise.all(Array.from({ length: 8 }, work));
+  for (const c of L.filter(c => c.ref).sort((a, b) => b.look - a.look).slice(0, 12)) { const r = align(P, c.ref, [c.at]); c.look = r.v; c.quad = r.q.map(p => p.map(v => v / P.k)); if (sc.job !== job) return; }
+  for (const c of L) { c.ref = null; }
 }
 
 /* "Name", "Name 12" or "Name 12/150" */
@@ -239,28 +223,44 @@ function strip(src, x, y, w, h, outW, inv) {
   return c;
 }
 async function readNames(sc, C) {
-  const w = await reader(), b = sc.box; let best = [];
-  /* the card is rarely held perfectly, so try a few areas and sizes until a clear, large name turns up */
-  for (const [psm, top, part, size] of [['11', 0, .35, 1100], ['6', -.05, .27, 900], ['11', -.05, .27, 1300], ['11', .1, .35, 1100], ['6', .04, .22, 1000]]) {
+  const w = await reader(), seen = new Map(); let best = [];
+  /* the title bar of the straightened card, cleaned down to its letters. A softer copy hides screen stripes and print dots */
+  const plan = [[0, .02, .115, 22, '6'], [0, 0, .17, 22, '11'], [330, .02, .115, 10, '6'], [330, 0, .17, 10, '11'], [0, 0, .17, 0, '3'], [330, .02, .115, 22, '7'], [0, 0, .17, 0, '11'], [420, 0, .2, 0, '6']];
+  for (const [soft, top, part, bias, psm] of plan) {
+    const flat = sc['f' + soft] ||= flatten(sc.cv, sc.quad, 1000, soft), cv = bias ? letters(flat, .1, top, .74, part, { bias }) : strip(flat, .1, top, .74, part, 1100, 0), k = bias ? 1 / flat.height : part / cv.height;
     await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '' });
-    const x = Math.max(0, b.x - b.w * .02), y = Math.max(0, b.y + top * b.h), h = b.h * part;
-    const cv = strip(sc.cv, x / sc.cv.width, y / sc.cv.height, Math.min(sc.cv.width - x, b.w * 1.04) / sc.cv.width, h / sc.cv.height, size, 0);
-    const { data } = await w.recognize(cv, {}, { blocks: true, text: false }), k = h / cv.height / b.h;
+    const { data } = await w.recognize(cv, {}, { blocks: true, text: false });
     if (sc.job !== job) return best;
     const lines = (data.blocks || []).flatMap(q => q.paragraphs).flatMap(q => q.lines).map(l => l.words.flatMap(x => x.text.split(/[^\p{L}\p{N}'’é-]+/u).filter(Boolean).map(text => ({ text, h: (x.bbox.y1 - x.bbox.y0) * k }))));
-    best = best.concat(bestNames(C, lines)).sort((p, q) => q.v - p.v);
-    if (best[0]?.s > .86 && best[0].h > .024) break;
+    const got = bestNames(C, lines); if (got[0]) seen.set(got[0].name, (seen.get(got[0].name) || 0) + 1);
+    best = best.concat(got).sort((p, q) => q.v - p.v); for (const n of best) n.votes = seen.get(n.name) || 0;
+    if (best[0]?.s > .86 && best[0].h > .022 && best[0].k > 4) break;
+    if (best[0]?.votes > 1 && best[0].s > .8 && best[0].h > .022 && best[0].k > 5) break;
   }
   return best;
 }
+/* "012/150", or a promo code such as SVP 013, SWSH045 or SM60 */
+const PROMO = { SVP: ['svp', ''], MEP: ['mep', ''], SWSH: ['swshp', 'SWSH'], SM: ['smp', 'SM'], XY: ['xyp', 'XY'], BW: ['bwp', 'BW'], HGSS: ['hgssp', 'HGSS'], DP: ['dpp', 'DP'] };
+function codes(C, t) {
+  const out = [], add = c => { if (c && !out.includes(c)) out.push(c); };
+  const digits = x => x.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  for (const m of t.matchAll(/([\dOQILSB|]{1,3})\s*[\/]\s*([\dOQILSB|]{2,3})(?![\dA-Z])/g)) { const a = digits(m[1]), b = digits(m[2]); if (/^\d+$/.test(a + b)) for (const c of C.byNo.get(+a + '/' + +b) || []) add(c); }
+  for (const m of t.matchAll(/(S?[VY]P|[MN]EP|SWSH|SM|XY|BW|HGSS|DP)\W{0,3}(?:E?N)?\W{0,3}([\dOQILSB|]{2,3})(?![\d\/])/g)) {
+    const p = PROMO[m[1].replace(/^S?[VY]P$/, 'SVP').replace(/^[MN]EP$/, 'MEP')], n = digits(m[2]); if (!p || !/^\d+$/.test(n)) continue;
+    for (const x of [n, n.padStart(3, '0'), n.padStart(2, '0'), String(+n)]) add(C.byId.get((p[0] + '-' + p[1] + x).toLowerCase()));
+  }
+  return out;
+}
 async function readNumbers(sc, C, want) {
-  const w = await reader(), b = sc.box, out = [];
-  await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789/' });
-  /* bottom right on older cards, bottom left on newer ones. Only numbers that exist count. */
-  for (const [x, inv] of [[.5, 0], [0, 0], [.5, 1], [0, 1]]) {
-    const sx = Math.max(0, b.x + (x - .03) * b.w), sy = b.y + b.h * .8, sw = Math.min(b.w * .56, sc.cv.width - sx), sh = Math.min(b.h * .25, sc.cv.height - sy);
-    const t = (await w.recognize(strip(sc.cv, sx / sc.cv.width, sy / sc.cv.height, sw / sc.cv.width, sh / sc.cv.height, 1500, inv))).data.text;
-    for (const m of t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})(?!\d)/g)) for (const c of C.byNo.get(+m[1] + '/' + +m[2]) || []) if (!out.includes(c)) out.push(c);
+  const w = await reader(), out = [], ALL = '', NUM = '0123456789/';
+  /* bottom left on newer cards, bottom right on older ones. Only codes that exist count */
+  for (const [x, bias, psm, chars, soft] of [[.03, 0, '6', ALL, 0], [.6, 0, '6', NUM, 0], [.6, 28, '11', NUM, 0], [.03, 16, '6', ALL, 0], [.6, 28, '6', NUM, 0], [.03, 0, '6', NUM, 700], [.6, 0, '6', NUM, 700], [.03, 28, '11', NUM, 0]]) {
+    const flat = sc['n' + soft] ||= flatten(sc.cv, sc.quad, 1500, soft), cv = bias ? letters(flat, x, .925, .37, .066, { bias, lo: .006, hi: .026, scale: 1.6 }) : strip(flat, x, .925, .37, .066, 1400, 0);
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: chars });
+    const t = (await w.recognize(cv)).data.text.toUpperCase(); if (sc.job !== job) return out;
+    for (const c of codes(C, t)) if (!out.includes(c)) out.push(c);
+    /* the badge in front of a promo number is hard to read, but the name is known: "009" is enough */
+    if (want && x < .1) for (const m of t.matchAll(/(\d{3})(?![\d\/])/g)) for (const id of want) if (/^(svp|mep)-/.test(id) && id.endsWith('-' + m[1])) { const c = C.byId.get(id); if (!out.includes(c)) out.push(c); }
     if (out.some(c => !want || want.has(c.id))) break;
   }
   return out;
@@ -352,42 +352,38 @@ function more() {
 }
 $('slip').addEventListener('click', e => { if (e.target.closest('.more')) return more(); const b = e.target.closest('.hit'); if (b) choose(hits[+b.dataset.i]); });
 
-/* the part of the photo that is the card */
-function cutOut(sc, r, w) {
-  const c = canvas(w, Math.round(w * 88 / 63)), g = c.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
-  g.drawImage(sc.cv, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height); return c;
-}
 let scan = null;
 async function found(sc) {
-  const me = sc.job = ++job; relink = null; scan = sc; shot = cutOut(sc, sc.box, 900);
+  const me = sc.job = ++job; relink = null; scan = sc;
+  const f = findCard(sc.cv, sc.box); sc.quad = f.quad; sc.sure = f.sure; shot = polish(flatten(sc.cv, sc.quad, 900));
   const b = await toBlob(shot, 240, .8); if (me !== job) return;
   shotUrl = URL.createObjectURL(b); slip('Reading the card', 'This takes a few seconds.');
   let C;
   try { C = await catalog(); } catch { if (me === job) tell('No connection', 'The card list could not be loaded. Try again when you are online.'); return; }
-  let names, nums, L, ids0;
+  const lost = () => { if (me === job) tell('Which card is it?', 'Not sure from this photo. Hold the whole card in the frame, or search below.'); };
+  let names, nums, L; const ids = new Set();
   try {
     names = await readNames(sc, C); if (me !== job) return;
-    const top = names.filter(n => n.v > names[0].v - .16).slice(0, 3), ids = new Set();
+    const top = names.filter(n => n.v > names[0].v - .16).slice(0, 3);
     L = top.flatMap(n => kin(C, n.name)).filter(c => !ids.has(c.id) && ids.add(c.id));
-    if (top[0]) tell('Looks like ' + top[0].name, 'Finding the right one.');
-    ids0 = ids;
+    if (top[0]?.s > .86) tell('Looks like ' + top[0].name, 'Finding the right one.');
     nums = await readNumbers(sc, C, L.length ? ids : null); if (me !== job) return;
-    const both = nums.filter(c => ids.has(c.id));
-    if (!L.length || (!both.length && names[0].s < .85)) L = L.concat(nums.filter(c => !ids.has(c.id)));
+    if (!nums.some(c => ids.has(c.id)) && (!L.length || names[0].s < .9 || names[0].k < 5)) L = L.concat(nums.filter(c => !ids.has(c.id)));
     nums = new Set(nums.map(c => c.id));
-    /* the ones that fit the number go first, so they are compared first */
     L.sort((a, b) => nums.has(b.id) - nums.has(a.id));
-  } catch { if (me === job) tell('Which card is it?', 'The text could not be read. Search for it below.'); return; }
-  if (!L.length) { tell('Which card is it?', 'No match from the photo. Search for it below.'); return; }
-  for (const c of L) { c.look = 0; c.rect = null; }
-  if (L.length > 1) await compare(sc, L, p => { if (me === job) $('sn').textContent = `Comparing pictures, ${Math.round(p * 100)}%`; });
+  } catch { lost(); return; }
+  if (!L.length) return lost();
+  for (const c of L) { c.look = 0; c.quad = c.ref = null; }
+  await compare(sc, L, p => { if (me === job) $('sn').textContent = `Comparing pictures, ${Math.round(p * 100)}%`; });
   if (me !== job || $('sq').value) return;
-  const eyes = Math.max(...L.map(c => c.look)), weak = !names[0] || names[0].s < .86 || names[0].h < .024;
-  if (weak && eyes > 0 && eyes < .5 && !L.some(c => nums.has(c.id) && ids0.has(c.id))) { tell('Which card is it?', 'Not sure from this photo. Fill the frame with the card, or search below.'); return; }
-  const score = c => c.look + (nums.has(c.id) ? .3 : 0);
+  const n0 = names[0], named = n0 && n0.h > .022 && n0.k > 4 && (n0.s > .88 || n0.votes > 1 && n0.s > .8), both = c => nums.has(c.id) && ids.has(c.id), eyes = Math.max(...L.map(c => c.look));
+  /* a guess needs proof: a clear name, a real code, or a picture that fits */
+  if (!named && eyes < .62 && !L.some(both)) return lost();
+  /* some promos have no catalog picture. If nothing fits, those come first */
+  const blind = eyes < .6 && eyes > 0, score = c => c.look + (both(c) ? .6 : nums.has(c.id) ? .15 : 0) + (blind && !c.img ? .5 : 0);
   L.sort((a, b) => score(b) - score(a));
-  const sure = L.length === 1 || score(L[0]) - score(L[1]) > .05 && (L[0].look > .5 || nums.has(L[0].id));
-  tell(sure ? 'Is this it?' : 'Which one is it?', 'Tap the right card to add it.'); show(L, sure);
+  const a = L[0], gap = L[1] ? score(a) - score(L[1]) : 1, sure = both(a) && gap > .05 || a.look > .7 && gap > .05;
+  tell(sure ? 'Is this it?' : 'Which one is it?', sure ? 'Tap the right card to add it.' : 'Compare the number at the bottom of your card.'); show(L, sure);
 }
 async function lookup(q) {
   const me = ++job; q = q.trim(); if (!q) return;
@@ -407,7 +403,7 @@ async function choose(h) {
     if (!d) { tell('No connection', 'Try again in a moment.'); return; }
     c.fin = ''; c.own = null; applyCard(c, d); await put(c); closeSlip(); draw(); openView(c.id); return;
   }
-  if (shot && scan && h.rect && h.look > .5) shot = cutOut(scan, h.rect, 900);
+  if (shot && scan && h.quad && h.look > .66) shot = polish(flatten(scan.cv, h.quad, 900));
   if (d) add(null, d);
   else add({ cid: h.id, name: h.name, no: String(h.no), set: h.set, of: h.of });
 }
@@ -424,13 +420,13 @@ async function add(base, d) {
       note = [`${dup.name}: now ${dup.qty} copies`, 'Undo', () => { dup.qty--; put(dup); draw(); }];
     } else {
       if (shot) { c.hue = tint(shot); [c.photo, c.thumb] = await Promise.all([toBlob(shot, 900, .85), toBlob(shot, 330, .8)]); }
-      await put(c); cards.push(c); fresh.add(c.id);
+      c.first = price(c); c.flat = 1; await put(c); cards.push(c); fresh.add(c.id);
       note = [`${c.name} added`, 'Undo', () => { cards = cards.filter(x => x !== c); drop(c.id); draw(); }];
     }
     navigator.storage?.persist?.().catch(() => {});
     if (camOn) $('cn').textContent = ++added + ' added';
     closeSlip(); draw();
-    show3(it, { copies: it.qty, before, after: before + 1 }).then(() => { toast(...note); scene.hop(); });
+    show3(it, { copies: it.qty, before, after: before + 1 }).then(() => pal.grown()).then(() => { toast(...note); scene.hop(); });
   } finally { adding = false; }
 }
 
@@ -453,7 +449,7 @@ function draw() {
     const L = list.slice(r * per, r * per + per);
     h += `<section class="shelf"><div class="row">${L.map(c => { const u = pic(c); return `<button class="cd${u ? '' : ' txt'}${top.has(c) ? ' top' : ''}${fresh.has(c.id) ? ' new' : ''}" data-id="${esc(c.id)}" aria-label="${esc(c.name)}">${u ? `<img src="${u}" alt="" loading="lazy">` : esc(c.name)}</button>`; }).join('')}${L.length ? '' : '<span class="gap"></span>'.repeat(per)}</div><div class="rail">${L.map(c => { const p = price(c); return `<span class="tag${top.has(c) ? ' up' : ''}"><i>${c.qty > 1 ? 'x' + c.qty : esc(c.no)}</i><b>${p == null ? '?' : p >= 100 ? '$' + Math.round(p).toLocaleString('en-US') : money(p)}</b></span>`; }).join('')}</div></section>`;
   }
-  $('main').innerHTML = h;
+  $('main').innerHTML = h; extras.note(v, n);
   if ($('cam').hidden) fresh.clear();
 }
 $('main').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openView(b.dataset.id); };
@@ -465,7 +461,7 @@ let vl = [], cur = -1, scrollY0 = 0;
 const page = c => {
   const p = price(c), t = p == null ? 'No price' : money(p), u = pic(c, 1), V = Object.keys(c.prices || {}), v = c.prices?.[c.fin];
   const line = (a, b) => `<div class="ln"><span>${a}</span>${b}</div>`;
-  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .42) * 10) / 10}vw">${t}</div><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}</div>
+  return `<div class="pr" style="--fs:${Math.round(100 / (t.length * .42) * 10) / 10}vw">${t}</div><div class="live"><div class="cd${u ? '' : ' txt'}">${u ? `<img src="${u}" alt="Photo of ${esc(c.name)}">` : esc(c.name)}<i class="foil"></i><i class="glare"></i></div></div>
   <div class="info"><h2>${esc(c.name)}</h2><p>${esc([c.set, c.no && c.no + (c.of ? '/' + c.of : ''), c.rar].filter(Boolean).join(', ') || 'Not matched to a card yet')}</p>
   ${line('Copies', '<span class="st"><button data-a="less" aria-label="One less">&minus;</button><b>' + c.qty + '</b><button data-a="more" aria-label="One more">+</button></span>')}
   ${V.length > 1 ? line('Finish', `<select data-a="fin" aria-label="Finish">${V.map(k => `<option value="${esc(k)}"${k === c.fin ? ' selected' : ''}>${esc(finName(k))}</option>`).join('')}</select>`) : ''}
@@ -509,11 +505,25 @@ $('strip').addEventListener('change', e => {
   put(c); redo();
 });
 
+/* photos saved before the app could crop: find the card in them and keep only that */
+async function straighten(on) {
+  const L = cards.filter(c => c.photo && !c.flat); let n = 0;
+  for (const [i, c] of L.entries()) {
+    on(L.length - i); await new Promise(r => setTimeout(r, 30));
+    try {
+      const u = URL.createObjectURL(c.photo), im = new Image(); im.src = u; await im.decode(); URL.revokeObjectURL(u); const cv = toCv(im), f = findCard(cv, { x: 0, y: 0, w: cv.width, h: cv.height });
+      if (f.sure > .75) { const k = polish(flatten(cv, f.quad, 900)); c.hue = tint(k); [c.photo, c.thumb] = await Promise.all([toBlob(k, 900, .88), toBlob(k, 330, .82)]); for (const x of ['t', 'b']) { const o = urls.get(c.id + x); if (o) { URL.revokeObjectURL(o); urls.delete(c.id + x); } } n++; }
+      c.flat = 1; await put(c);
+    } catch {}
+  }
+  return n;
+}
+
 /* ---------- options: backup, restore, prices ---------- */
 const b64 = b => b ? new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }) : null;
 const unb64 = s => { if (typeof s !== 'string' || !s.startsWith('data:image/')) return undefined; const a = atob(s.slice(s.indexOf(',') + 1)), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: 'image/jpeg' }); };
 $('more').onclick = () => {
-  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o3">Update all prices</button><button class="btn" id="o5">Sound: ${quiet() ? 'off' : 'on'}</button><button class="btn wh" id="o4">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made gift, not linked to Nintendo or The Pokémon Company. Card data and prices from TCGdex.</p>`;
+  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o3">Update all prices</button><button class="btn" id="o5">Sound: ${quiet() ? 'off' : 'on'}</button>${cards.some(c => c.photo && !c.flat) ? '<button class="btn" id="o7">Straighten my old photos</button>' : ''}<button class="btn" id="o6">Unwrap the present again</button><button class="btn wh" id="o4">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made gift, not linked to Nintendo or The Pokémon Company. Card data and prices from TCGdex.</p>`;
   $('sheet').hidden = false; $('o4').onclick = closeSlip;
   let ready = null;
   $('o1').onclick = async () => {
@@ -521,13 +531,15 @@ $('more').onclick = () => {
     if (!ready) {
       b.disabled = true; b.textContent = 'Preparing...';
       const out = []; for (const c of cards) out.push({ ...c, photo: await b64(c.photo), thumb: await b64(c.thumb) });
-      const d = new Date(); ready = new File([JSON.stringify({ app: 'the-case', v: 1, cards: out })], `vinnys-pokemons-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
+      const d = new Date(); ready = new File([JSON.stringify({ app: 'the-case', v: 1, me: extras.save(), cards: out })], `vinnys-pokemons-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
       b.disabled = false; b.textContent = 'Backup is ready, tap to save'; return;
     }
     if (navigator.canShare?.({ files: [ready] })) { try { await navigator.share({ files: [ready] }); closeSlip(); } catch {} }
     else { const a = document.createElement('a'), u = URL.createObjectURL(ready); a.href = u; a.download = ready.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); closeSlip(); }
   };
   $('o5').onclick = () => { try { localStorage.mute = quiet() ? '0' : '1'; } catch {} $('o5').textContent = 'Sound: ' + (quiet() ? 'off' : 'on'); beep(ARP); };
+  if ($('o7')) $('o7').onclick = async () => { $('o7').disabled = true; const n = await straighten(k => { if ($('o7')) $('o7').textContent = `Working, ${k} left`; }); closeSlip(); draw(); toast(`${n} ${n === 1 ? 'photo' : 'photos'} straightened`); };
+  $('o6').onclick = () => { closeSlip(); unwrap(); };
   $('o2').onclick = () => $('rest').click();
   $('o3').onclick = async () => { closeSlip(); toast('Updating prices...'); const r = await refresh(true); toast(r.bad ? `${r.n} updated, ${r.bad} could not be reached` : `${r.n} ${r.n === 1 ? 'price' : 'prices'} updated`); };
 };
@@ -541,7 +553,7 @@ $('rest').onchange = async e => {
       const k = { ...c, qty: Math.max(1, parseInt(c.qty) || 1), added: +c.added || Date.now(), own: num(c.own), hue: c.hue == null ? null : +c.hue || 0, photo: unb64(c.photo), thumb: unb64(c.thumb) };
       await put(k); cards.push(k); n++;
     }
-    closeSlip(); draw(); toast(`${n} ${n === 1 ? 'card' : 'cards'} restored`);
+    extras.load(j.me); closeSlip(); draw(); toast(`${n} ${n === 1 ? 'card' : 'cards'} restored`);
   } catch { toast('That is not a backup from this app.'); }
 };
 
@@ -564,8 +576,8 @@ $('cs').onclick = () => { job++; relink = null; shot = null; slip('Which card is
   try { $('so').value = localStorage.sort || 'new'; } catch {}
   if (!$('so').value) $('so').value = 'new';
   if (ios && !solo) { let s; try { s = localStorage.here; } catch {} $('inst').hidden = !!s; }
-  $('here').onclick = () => { $('inst').hidden = true; try { localStorage.here = 1; } catch {} };
+  $('here').onclick = () => { $('inst').hidden = true; firstTime(); try { localStorage.here = 1; } catch {} };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   try { cards = await tx('readonly', s => s.getAll()) || []; } catch { toast('Saved cards could not be opened. Close the app and try again.'); }
-  draw(); if (navigator.onLine) refresh();
+  draw(); pal.start(); firstTime(); if (navigator.onLine) refresh();
 })();

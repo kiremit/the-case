@@ -44,7 +44,7 @@ const scene = (() => {
   let xmas = SEASON, snow = false, flakes = [], white = 0, pile = [], count = 0, lastShake = 0;
   const RANG = [['yyy', 'y..', 'y..'], ['yyy', '..y', '..y'], ['..y', '..y', 'yyy'], ['y..', 'y..', 'yyy']];
   const wave = (x, a, b, s) => Math.sin(x * a + s) * b + Math.sin(x * a * 2.3 + s * 3) * b * .4;
-  const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst'].every(i => $(i).hidden) && !document.hidden;
+  const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst', 'gift'].every(i => $(i).hidden) && !document.hidden;
   function base() {
     W = Math.ceil(innerWidth / 3); H = Math.round(cv.clientHeight / 3); if (!W || !H) return;
     cv.width = W; cv.height = H; bg = canvas(W, H); const q = bg.getContext('2d'), P = (c, x, y, w = 1, h = 1) => { q.fillStyle = c; q.fillRect(Math.round(x), Math.round(y), w, h); };
@@ -79,6 +79,7 @@ const scene = (() => {
     if (prize) { if (xmas) drawGift(g, prize.x, prize.y, prize.i); else { const x = Math.round(prize.x), y = Math.round(prize.y) - 8, a = prize.y >= floor ? 0 : (prize.t >> 1) % 2; g.fillStyle = BOT.k; g.fillRect(x - 1, y - 1, a ? 5 : 7, 9); g.fillStyle = BOT.p; g.fillRect(x, y, a ? 3 : 5, 7); g.fillStyle = BOT.r; g.fillRect(x + 1, y + 1, a ? 1 : 3, 3); } }
     const moving = !wait && !calm.matches && (!act || act === 'fetch'), step = moving ? (f >> 1) % 2 : 0, jump = hop ? Math.round(Math.sin(hop / 9 * Math.PI) * 13) : 0;
     drawBot(g, bx, floor + 1 - jump, dir, { step, blink: f % 34 < 2, hat: xmas, hand: act === 'aim' ? 'y' : act && act !== 'fetch' ? 't' : '' });
+    pal.draw(g, { floor, f, bx, dir, W, step: calm.matches ? 0 : f >> 1, snow });
     if (boom) RANG[f % 4].forEach((q, y) => [...q].forEach((k, x) => { if (k === 'y') { g.fillStyle = x + y === 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(boom.x) + x * 2 - 3, Math.round(boom.y) + y * 2 - 3, 2, 2); } }));
     if (spark) { spark--; for (let i = 0; i < 8; i++) { const a = i * .785, d = (8 - spark) * 1.6; g.fillStyle = i % 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(bx + 6 + Math.cos(a) * d), Math.round(floor - 12 - jump + Math.sin(a) * d), 1, 1); } }
     if (snow) {
@@ -89,7 +90,7 @@ const scene = (() => {
   }
   function tick(t) {
     requestAnimationFrame(tick);
-    if (t - last < (act || want || shake || pile.some(p => p.y < H - 11) ? 65 : 110) || document.hidden || !$('cam').hidden || !$('view').hidden || !$('xm').hidden || scrollY > 260) return; last = t; f++;
+    if (t - last < (act || want || shake || pile.some(p => p.y < H - 11) ? 65 : 110) || document.hidden || !$('cam').hidden || !$('view').hidden || !$('xm').hidden || !$('gift').hidden || scrollY > 260) return; last = t; f++;
     if (hop) hop--; if (wait) wait--; else if (act) play();
     else if (want) { if (bx > W * .4) { dir = -1; bx -= 2; } else { want = false; act = 'aim'; n = 0; dir = 1; } }
     else if (!calm.matches) { if (f % 260 === 60) want = true; bx += dir * 1.1; if (bx > W - 52) dir = -1; if (bx < 3) dir = 1; if (f % 90 === 0 && !want) wait = 14; }
@@ -117,10 +118,10 @@ const scene = (() => {
   cv.addEventListener('pointerdown', e => { if (!onTree(e)) return; rub = { x: e.clientX, d: 0 }; cv.setPointerCapture?.(e.pointerId); shakeTree(); });
   cv.addEventListener('pointermove', e => { if (!rub) return; const d = e.clientX - rub.x; if (Math.abs(d) < 14) return; const s = Math.sign(d); if (s !== rub.d) { rub.d = s; shakeTree(); } rub.x = e.clientX; });
   for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, () => { rub = null; });
-  cv.onclick = e => { if (onTree(e)) { askMotion(); return; } if (calm.matches || act || want) { hop = 9; beep([[523, 0], [784, .07]], .07); return; } wait = 0; want = loud = true; };
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); if (pal.hit((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H, H - 11)) return; if (onTree(e)) { askMotion(); return; } if (calm.matches || act || want) { hop = 9; beep([[523, 0], [784, .07]], .07); return; } wait = 0; want = loud = true; };
   addEventListener('resize', () => { if (Math.ceil(innerWidth / 3) !== W) { base(); draw(); } });
   base(); draw(); requestAnimationFrame(tick);
-  return { hop: () => { hop = 9; if (!calm.matches && !act) want = true; } };
+  return { motion: askMotion, hop: () => { hop = 9; if (!calm.matches && !act) want = true; } };
 })();
 
 /* ---------- the Christmas message ---------- */
