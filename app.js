@@ -642,6 +642,13 @@ $('cs').onclick = () => { job++; relink = null; shot = null; slip('Which card is
 for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('.mat')) e.preventDefault(); }, { passive: false });
 { const vp = document.querySelector('meta[name=viewport]'), base = vp.content; let busy = 0; visualViewport?.addEventListener('resize', () => { if (busy || visualViewport.scale < 1.02) return; busy = 1; vp.content = base.replace('initial-scale=1', 'initial-scale=1.0001'); setTimeout(() => { vp.content = base; busy = 0; }, 350); }); }
+/* the zoom itself starts with a second touch right after the first. That one is taken over here and passed on as a plain tap */
+{ let t0 = 0, x0 = 0, y0 = 0; document.addEventListener('touchend', e => {
+  const t = performance.now(), c = e.changedTouches[0], el = e.target, near = Math.hypot(c.clientX - x0, c.clientY - y0) < 60, quick = t - t0 < 450 && near; t0 = t; x0 = c.clientX; y0 = c.clientY;
+  if (!quick || e.touches.length || !e.cancelable || el.closest?.('input,select,textarea,label')) return; e.preventDefault(); el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: c.clientX, clientY: c.clientY }));
+}, { passive: false }); }
+/* and if a phone zooms anyway, a button inside the visible part brings the normal size back */
+{ const b = $('fitb'), vv = window.visualViewport, look = () => { const on = vv.scale > 1.04; b.hidden = !on; if (on) { b.style.transform = `translate(${vv.offsetLeft + 12}px,${vv.offsetTop + vv.height * .5 - 30}px) scale(${1 / vv.scale})`; } }; if (vv) { vv.addEventListener('resize', look); vv.addEventListener('scroll', look); } b.onclick = () => location.replace(location.pathname + '?fit=' + Date.now()); }
 /* a photo that cannot be shown becomes a name tile instead of a question mark */
 document.addEventListener('error', e => { const i = e.target; if (i.tagName !== 'IMG' || !i.src.startsWith('blob:')) return; const b = i.closest('.cd,.tf'), k = [...urls].find(x => x[1] === i.src)?.[0], c = k && cards.find(x => x.id === k.slice(0, -1)); if (b && c) { b.classList.add('txt'); i.replaceWith(document.createTextNode(c.name)); } }, true);
 

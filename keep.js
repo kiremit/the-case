@@ -1,6 +1,6 @@
 'use strict';
 /* updates without losing anything: a bar when a new version is ready, safety copies, and a reminder to back up */
-const APP = 12, NEWS = 'Undo keeps the photo, US prices, better number reading.';
+const APP = 14, NEWS = 'New: the game desk. Tap Play.';
 const keep = (() => {
   let reg = null, asked = 0; const bar = $('upd'), DAYS = 30;
   /* safety copies: all facts about the cards, in a database of their own. Photos stay where they are */
