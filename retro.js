@@ -55,9 +55,10 @@ const scene = (() => {
   const cv = $('sky'), g = cv.getContext('2d'); let W = 0, H = 0, bg = null, bx = 20, dir = 1, wait = 0, hop = 0, f = 0, last = 0;
   /* the throw: aim, fly, back, fetch */
   let act = '', n = 0, want = false, loud = false, bits = [], prize = null, shake = 0, boom = null, spark = 0;
+  let wx = ''; const any2 = L => L[Math.random() * L.length | 0];
   let part = '', party = 0, sun = [0, 0, 17], taps = 0, tapT = 0, star = null;
   const clock = () => { const h = new Date().getHours(); return h >= 6 && h < 10 ? 'morning' : h >= 10 && h < 16 ? 'day' : h >= 16 && h < 20 ? 'dusk' : 'night'; }, SKY = { dusk: ['#27174f', '#3b1d63', '#6a2770', '#a83a6d', '#e25a5a', '#ff8a4c', '#ffbd59'], night: ['#080b26', '#0e1338', '#171d4c', '#232860', '#333473', '#494288', '#66549b'], morning: ['#2c4f94', '#4a72b0', '#7793c6', '#a9acd0', '#dcb7c4', '#ffc3a4', '#ffe0a8'], day: ['#1f62b8', '#2f78c9', '#428dd8', '#5aa2e2', '#78b8ea', '#9bcff1', '#c2e4f7'] };
-  let xmas = SEASON, snow = false, flakes = [], white = 0, pile = [], count = 0, lastShake = 0;
+  let xmas = SEASON, snow = new Date().getMonth() === 11 && new Date().getDate() === 25, flakes = [], white = 0, pile = [], count = 0, lastShake = 0;
   const RANG = [['yyy', 'y..', 'y..'], ['yyy', '..y', '..y'], ['..y', '..y', 'yyy'], ['y..', 'y..', 'yyy']];
   const wave = (x, a, b, s) => Math.sin(x * a + s) * b + Math.sin(x * a * 2.3 + s * 3) * b * .4;
   const tx = () => W - 19, idle = () => ['cam', 'view', 'sheet', 'pop', 'xm', 'inst', 'gift', 'crop'].every(i => $(i).hidden) && !document.hidden;
@@ -90,6 +91,7 @@ const scene = (() => {
     if (part === 'night' && !star && f % 170 === 90) star = { x: W * (.3 + Math.random() * .6), y: 4 + Math.random() * 12, n: 0 }; if (star) { star.n++; for (let i = 0; i < 9; i++) { g.fillStyle = i < 2 ? '#fff' : i < 5 ? '#bcd0ff' : '#7f8fd0'; g.fillRect(Math.round(star.x - star.n * 5 + i * 1.6), Math.round(star.y + star.n * 2.4 - i * .8), i < 2 ? 2 : 1, 1); } if (star.n > 14) star = null; }
     if (part === 'dusk' || part === 'night') for (let i = 0; i < (part === 'night' ? 34 : 16); i++) { const x = (i * 47 + 11) % W, y = (i * 29) % Math.round(floor * .42); if ((f + i * 5) % 24 > 4) { g.fillStyle = i % 3 ? '#c9b6ff' : '#fff'; g.fillRect(x, y, 1, 1); } }
     for (let i = 0; i < 3; i++) { const x = ((i * 61 + f * (.12 + i * .05)) % (W + 40)) - 30, y = 16 + i * 11; g.fillStyle = part === 'night' ? (i ? '#3d4488' : '#5a5fa3') : part === 'dusk' ? (i ? '#ff9c86' : '#ffd0a8') : i ? '#ffffffb0' : '#fff'; for (const [a, b, w] of [[4, 0, 9], [1, 1, 17], [0, 2, 22]]) g.fillRect(Math.round(x + a), y + b, w, 1); }
+    wx = party ? '' : Weather.back(g, W, H, floor, f, () => { if (Math.random() < .5 && idle()) pal.speak(any2(pal.type() === 'Lightning' ? ['Again! Again!', 'That was my cousin.'] : ['I am not scared!', 'Was that you?', 'Hold my paw. Now.']), 2200); });
     const sway = shake ? (shake % 2 ? 1 : -1) * (shake > 4 ? 3 : 1.5) : 0; if (shake) shake--;
     (xmas ? drawFir : drawOak)(g, tx(), floor, sway, f);
     for (const p of pile) { if (p.y < floor + p.z) { p.v += .35; p.y = Math.min(floor + p.z, p.y + p.v); p.x += p.d; if (p.y === floor + p.z && p.v > 1.6) { p.v *= -.35; p.y += p.v; p.d *= .5; } } drawGift(g, p.x, p.y, p.i); }
@@ -99,8 +101,10 @@ const scene = (() => {
     if (party) disco(floor);
     drawVin(g, bx, floor + 1 - jump, party ? (f >> 3) % 2 ? 1 : -1 : dir, { step, blink: f % 34 < 2, hat: xmas, happy: !!(party || hop), hand: act === 'aim' ? 'y' : act && act !== 'fetch' ? 't' : '' });
     pal.draw(g, { floor, f, bx, dir, W, step: calm.matches ? 0 : f >> 1, snow, party });
+    if (wx && !snow) { if (!boom && !party) Weather.umbrella(g, bx + (dir > 0 ? 13 : 1), floor - 9 - jump, ['#e23d5b', '#fff3d6'], 19); const a = pal.spot(); if (a && pal.now() && !a.busy && pal.type() !== 'Water') Weather.umbrella(g, a.x, floor - 1, ['#ffe27a', '#2f9f9c'], a.h + 3); }
     if (boom) RANG[f % 4].forEach((q, y) => [...q].forEach((k, x) => { if (k === 'y') { g.fillStyle = x + y === 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(boom.x) + x * 2 - 3, Math.round(boom.y) + y * 2 - 3, 2, 2); } }));
     if (spark) { spark--; for (let i = 0; i < 8; i++) { const a = i * .785, d = (8 - spark) * 1.6; g.fillStyle = i % 2 ? '#fff' : '#ffe27a'; g.fillRect(Math.round(bx + 6 + Math.cos(a) * d), Math.round(floor - 12 - jump + Math.sin(a) * d), 1, 1); } }
+    if (!party) Weather.front(g, W, floor, snow, f);
     if (snow) {
       if (flakes.length < 90) flakes.push({ x: Math.random() * W, y: -2, v: .5 + Math.random() * .9, p: Math.random() * 6, s: Math.random() < .25 ? 2 : 1 });
       white = Math.min(4, white + .012); g.fillStyle = '#fff'; for (let x = 0; x < W; x++) { const h = Math.round(white + Math.sin(x * .3) * .6); if (h > 0) g.fillRect(x, floor - h + 1, 1, h); }
@@ -121,7 +125,7 @@ const scene = (() => {
   }
   function tick(t) {
     requestAnimationFrame(tick);
-    if (t - last < (party || star || act || want || shake || pile.some(p => p.y < H - 11) ? 65 : 110) || document.hidden || scrollY > 260 || document.querySelector('.full:not([hidden])')) return; last = t; f++; if (party) party--; if (f % 200 === 0 && clock() !== part) base();
+    if (t - last < (party || wx || star || act || want || shake || pile.some(p => p.y < H - 11) ? 65 : 110) || document.hidden || scrollY > 260 || document.querySelector('.full:not([hidden])')) return; last = t; f++; if (party) party--; if (f % 200 === 0 && clock() !== part) base();
     if (hop) hop--; if (wait) wait--; else if (act) play();
     else if (want) { if (bx > W * .4) { dir = -1; bx -= 2; } else { want = false; act = 'aim'; n = 0; dir = 1; } }
     else if (!calm.matches) { if (f % 260 === 60) want = true; bx += dir * 1.1; if (bx > W - 52) dir = -1; if (bx < 3) dir = 1; if (f % 90 === 0 && !want) wait = 14; }
@@ -149,7 +153,7 @@ const scene = (() => {
   cv.addEventListener('pointerdown', e => { if (!onTree(e)) return; rub = { x: e.clientX, d: 0 }; cv.setPointerCapture?.(e.pointerId); shakeTree(); });
   cv.addEventListener('pointermove', e => { if (!rub) return; const d = e.clientX - rub.x; if (Math.abs(d) < 14) return; const s = Math.sign(d); if (s !== rub.d) { rub.d = s; shakeTree(); } rub.x = e.clientX; });
   for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, () => { rub = null; });
-  cv.onclick = e => { const r = cv.getBoundingClientRect(); const X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; if (pal.hit(X, Y, H - 11)) return; if (Math.hypot(X - sun[0], Y - sun[1]) < sun[2] + 3 && !calm.matches) { sunTap(); return; } if (onTree(e)) { askMotion(); return; } if (calm.matches || act || want) { hop = 9; beep([[523, 0], [784, .07]], .07); return; } wait = 0; want = loud = true; };
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); const X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; if (pal.hit(X, Y, H - 11)) return; if (Math.hypot(X - sun[0], Y - sun[1]) < sun[2] + 3 && !calm.matches) { sunTap(); return; } if (onTree(e)) { askMotion(); return; } if (Y < H * .46) { /* a tap in the sky changes the weather */ const w = Weather.turn(), P = pal.type(); setTimeout(() => { if (idle()) pal.speak({ rain: P === 'Water' ? 'Finally, some rain!' : P === 'Fire' ? 'Hey! I am a fire type!' : 'Oh no, my hair!', storm: 'Uh oh...', clear: 'Much better.' }[w], 2400); }, 500); draw(); return; } if (calm.matches || act || want) { hop = 9; beep([[523, 0], [784, .07]], .07); return; } wait = 0; want = loud = true; };
   addEventListener('resize', () => { if (Math.ceil(innerWidth / 3) !== W) { base(); draw(); } });
   base(); draw(); requestAnimationFrame(tick);
   return { motion: askMotion, hop: () => { hop = 9; if (!calm.matches && !act) want = true; } };

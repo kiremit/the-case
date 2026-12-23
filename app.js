@@ -502,7 +502,7 @@ const page = c => {
   ${v && num(market(c)) && c.own != null ? line('Market price', `<b>${money(market(c))}</b>`) : ''}
   ${line('Your own price', `<input data-a="own" inputmode="decimal" placeholder="$" aria-label="Your own price" value="${c.own ?? ''}">`)}
   ${fun.cardGraph(c)}
-  <div class="ln"><button data-a="link" style="min-height:48px;text-decoration:underline">${c.cid ? 'Wrong card?' : 'Find its price'}</button>${c.photo ? '<button data-a="crop" style="min-height:48px;text-decoration:underline">Fix crop</button>' : ''}<button data-a="del" style="min-height:48px;text-decoration:underline">${pal.now() ? 'Feed to ' + esc(pal.name()) + ' (deletes ' + (c.qty > 1 ? '1 copy' : 'card') + ')' : 'Remove'}</button></div>
+  <div class="ln"><button data-a="link" style="min-height:48px;text-decoration:underline">${c.cid ? 'Wrong card?' : 'Find its price'}</button>${c.photo ? '<button data-a="crop" style="min-height:48px;text-decoration:underline">Fix crop</button>' : ''}${pal.id() === 'chonk' ? '<button data-a="rm" style="min-height:48px;text-decoration:underline">Remove</button>' : ''}<button data-a="del" style="min-height:48px;text-decoration:underline">${pal.id() === 'chonk' ? 'Feed ' + (pal.now() ? esc(pal.name()) : 'the egg') + ' (card stays)' : pal.now() ? 'Feed to ' + esc(pal.name()) + ' (deletes ' + (c.qty > 1 ? '1 copy' : 'card') + ')' : 'Remove'}</button></div>
   ${c.at ? `<p style="margin-top:10px;font-size:14px">TCGplayer price via TCGdex, checked ${new Date(c.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>` : ''}</div>`;
 };
 function openView(id) {
@@ -533,13 +533,18 @@ $('strip').addEventListener('click', e => {
   if (a === 'crop') recrop(c);
   if (a === 'link') { closeView(); relink = c; shot = null; job++; slip('Find the right card', 'Search by name. Add the number if you can.', c.name); lookup(c.name + (c.no && !c.cid ? ' ' + c.no : '')); }
   if (a === 'del') feed(c);
+  if (a === 'rm') feed(c, true);
 });
 /* take a card out of the collection. Once the buddy has hatched, he eats it */
 let feeding = false;
-function feed(c) {
-  if (feeding || !cards.includes(c)) return;
+function feed(c, away) {
+  if (feeding || !cards.includes(c)) return; const N = pal.now() ? pal.name() : 'The egg';
+  if (pal.id() === 'chonk' && !away) { /* he eats a copy, the card stays */
+    if (pal.had(c)) { toast(`${N} had this one today. Try another card!`); beep([[260, 0, .07], [200, .08, .1]], .08, 'square', .04); return; }
+    feeding = true; feast(c, () => { pal.meal(c); closeView(); }).then(() => { feeding = false; fun.flag('snack'); toast(`${N} ate a copy. Your card is safe.`); return pal.grown(); }); return;
+  }
   const one = c.qty > 1 && pal.now(), gone = () => { if (one) { c.qty--; put(c); } else { cards = cards.filter(x => x !== c); bin.add(c.id); } }, back = () => { if (one) { c.qty++; put(c); } else if (!cards.includes(c)) { bin.back(c.id); cards.push(c); put(c); } draw(); };
-  if (!pal.now()) { gone(); closeView(); toast(c.name + ' removed', 'Undo', back); return; }
+  if (!pal.now() || away) { gone(); closeView(); toast(c.name + ' removed', 'Undo', back); return; }
   feeding = true; const sad = sadAbout(c); feast(c, () => { gone(); pal.ate(1); closeView(); }).then(() => { feeding = false; fun.flag(sad || 'snack'); toast(one ? `Ate 1 ${c.name}, ${c.qty} left` : `${c.name} was eaten`, 'Undo', () => { pal.ate(-1); back(); }); return pal.grown(); });
 }
 $('strip').addEventListener('change', e => {
@@ -591,7 +596,7 @@ async function straighten(on) {
 const b64 = b => b ? new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }) : null;
 const unb64 = s => { if (typeof s !== 'string' || !s.startsWith('data:image/')) return undefined; const a = atob(s.slice(s.indexOf(',') + 1)), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: 'image/jpeg' }); };
 $('more').onclick = () => {
-  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o8">Safety copies</button><button class="btn" id="o3">Update all prices</button><button class="btn" id="o9">${pal.now() ? esc(pal.name()) + ': name and more' : 'My egg'}</button><button class="btn" id="o5">Sound: ${quiet() ? 'off' : 'on'}</button>${cards.some(c => c.photo && !c.flat) ? '<button class="btn" id="o7">Straighten my old photos</button>' : ''}<button class="btn" id="o6">Unwrap the present again</button><button class="btn wh" id="o4">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made gift, not linked to Nintendo or The Pokémon Company. Card data and prices from TCGdex. Version ${APP}.</p>`;
+  $('slip').innerHTML = `<h2>Options</h2><p>Cards and photos are saved only on this phone. Make a backup now and then.</p><div class="stack"><button class="btn or" id="o1">Save a backup</button><button class="btn" id="o2">Restore a backup</button><button class="btn" id="o8">Safety copies</button><button class="btn" id="o3">Update all prices</button><button class="btn" id="o9">My pets</button><button class="btn" id="o5">Sound: ${quiet() ? 'off' : 'on'}</button>${cards.some(c => c.photo && !c.flat) ? '<button class="btn" id="o7">Straighten my old photos</button>' : ''}<button class="btn" id="o6">Unwrap the present again</button><button class="btn wh" id="o4">Close</button></div><p style="margin:14px 0 0;font-size:14px">An unofficial fan-made gift, not linked to Nintendo or The Pokémon Company. Card data and prices from TCGdex. Version ${APP}.</p>`;
   $('sheet').hidden = false; $('o4').onclick = closeSlip; $('o9').onclick = () => { closeSlip(); pal.open(); };
   let ready = null;
   $('o1').onclick = async () => {
