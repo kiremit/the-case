@@ -88,7 +88,15 @@ function applyCard(c, d) {
   if (!pr[c.fin]) { const K = Object.keys(pr), std = K.filter(k => !/1st|first/i.test(k)), ok = std.length ? std : K; c.fin = ok.find(k => num(pr[k].marketPrice)) || ok[0] || ''; }
   fun.note(c); delete c.eu;
 }
+let fetching = false;
 async function refresh(force) {
+  if (fetching) return { n: 0, bad: 0 }; fetching = true; try { return await renew(force); } finally { fetching = false; }
+}
+/* the app often stays open for days: look for new prices when he comes back, not only at the start */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine && $('sheet').hidden) refresh(); }); addEventListener('online', () => refresh());
+/* how old the oldest price on the shelf is */
+function priceAge() { const L = cards.filter(c => c.cid && c.at).map(c => c.at); if (!L.length) return ''; const h = (Date.now() - Math.min(...L)) / 36e5; return h < 1 ? 'just now' : h < 24 ? `${Math.floor(h)} h ago` : h < 48 ? 'yesterday' : `${Math.floor(h / 24)} days ago`; }
+async function renew(force) {
   const old = cards.filter(c => c.cid && (force || Date.now() - (c.at || 0) > DAY));
   let n = 0, bad = 0;
   const work = async () => {
