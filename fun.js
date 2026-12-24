@@ -35,7 +35,7 @@ const fun = (() => {
     ['ripper', 'Pack addict', 'Open 10 packs', () => flags().packs >= 10], ['luck', 'Lucky rip', 'Pull your most valuable card', () => flags().luck],
     ['runa', 'Runner', 'Score 100 in Buddy Run', () => flags().runa], ['runb', 'Marathon', 'Score 500 in Buddy Run', () => flags().runb],
     ['brain', 'Elephant brain', 'Get 3 stars in Pairs', () => flags().brain], ['pro', 'Price pro', '10 in a row in Price Duel', () => flags().pro],
-    ['champ', 'Champion', 'Beat all 6 rivals in Buddy Battle', () => flags().champ], ['sky', 'Astronaut', 'Score 300 in Sky Hop', () => flags().sky], ['trade', 'Dealer', 'Finish a trade', () => flags().trade],
+    ['champ', 'Champion', 'Beat all 6 rivals in Buddy Battle', () => flags().champ], ['rusha', 'Escape artist', 'Run 500 meters in Vault Rush', () => flags().rusha], ['rushb', 'Never caught', 'Run 2000 meters in Vault Rush', () => flags().rushb], ['sky', 'Astronaut', 'Score 300 in Sky Hop', () => flags().sky], ['trade', 'Dealer', 'Finish a trade', () => flags().trade],
     ['share', 'Show off', 'Share a picture', () => flags().shared], ['shake', 'Secret finder', '???', () => flags().shake], ['party', 'Party animal', '???', () => flags().party], ['evil', 'Good twin', '???', () => flags().evil], ['zoo', 'Full house', 'Hatch all 3 pets', () => pal.all() >= 3]
   ];
   let wait = [], busy = 0;
