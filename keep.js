@@ -1,6 +1,6 @@
 'use strict';
 /* updates without losing anything: a bar when a new version is ready, safety copies, and a reminder to back up */
-const APP = 24, NEWS = 'Big arena update: combos, super attacks and new rival tricks!';
+const APP = 25, NEWS = 'Fights are easier to control now, with big buttons for your thumb.';
 const keep = (() => {
   let reg = null, asked = 0; const bar = $('upd'), DAYS = 30;
   /* safety copies: all facts about the cards, in a database of their own. Photos stay where they are */
