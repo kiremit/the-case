@@ -1,6 +1,6 @@
 'use strict';
 /* updates without losing anything: a bar when a new version is ready, safety copies, and a reminder to back up */
-const APP = 22, NEWS = 'New game: Vault Rush! And Buddy Run is harder.';
+const APP = 23, NEWS = 'The scanner now reads dark and shiny cards. And there is a light!';
 const keep = (() => {
   let reg = null, asked = 0; const bar = $('upd'), DAYS = 30;
   /* safety copies: all facts about the cards, in a database of their own. Photos stay where they are */

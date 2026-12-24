@@ -234,7 +234,8 @@ function strip(src, x, y, w, h, outW, inv) {
   g.imageSmoothingQuality = 'high';
   g.drawImage(src, x * src.width, y * src.height, w * src.width, h * src.height, 0, 0, c.width, c.height);
   const im = g.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256);
-  for (let i = 0; i < d.length; i += 4) hist[d[i] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+  /* white letters are bright in every color, a rainbow shine never is: the darkest color channel hides the shine */
+  for (let i = 0; i < d.length; i += 4) hist[d[i] = inv ? Math.min(d[i], d[i + 1], d[i + 2]) : (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
   const cut = d.length / 4 * .02; let lo = 0, hi = 255, a = 0;
   while (lo < 254 && (a += hist[lo]) < cut) lo++;
   a = 0; while (hi > lo + 1 && (a += hist[hi]) < cut) hi--;
@@ -246,12 +247,19 @@ function strip(src, x, y, w, h, outW, inv) {
   g.putImageData(im, 0, 0);
   return c;
 }
+/* white letters on a dark card? Then those are tried first */
+function isDark(cv, x, y, w, h) {
+  const c = canvas(60, 12); c.getContext('2d').drawImage(cv, x * cv.width, y * cv.height, w * cv.width, h * cv.height, 0, 0, 60, 12); const d = c.getContext('2d').getImageData(0, 0, 60, 12).data, L = [];
+  for (let i = 0; i < d.length; i += 4) L.push(d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11); L.sort((a, b) => a - b); const lo = L[14], mid = L[360], hi = L[705]; return mid - lo < hi - mid;
+}
 async function readNames(sc, C) {
   const w = await reader(), seen = new Map(); let best = [];
   /* the title bar of the straightened card, cleaned down to its letters. A softer copy hides screen stripes and print dots */
   const plan = [[0, .02, .115, 22, '6'], [0, 0, .17, 22, '11'], [330, .02, .115, 10, '6'], [330, 0, .17, 10, '11'], [0, 0, .17, 0, '3'], [330, .02, .115, 22, '7'], [0, 0, .17, 0, '11'], [420, 0, .2, 0, '6']];
-  for (const [soft, top, part, bias, psm] of plan) {
-    const flat = sc['f' + soft] ||= flatten(sc.cv, sc.quad, 1000, soft), cv = bias ? letters(flat, .1, top, .74, part, { bias }) : strip(flat, .1, top, .74, part, 1100, 0), k = bias ? 1 / flat.height : part / cv.height;
+  const white = [[0, .02, .115, 22, '6', 1], [0, 0, .17, 22, '11', 1], [0, .02, .115, 34, '6', 1], [330, 0, .17, 14, '11', 1], [0, 0, .17, 0, '6', 1], [330, .02, .115, 26, '7', 1]], both = [];
+  sc.dark = isDark(shot, .12, .03, .6, .06); const [A, B] = sc.dark ? [white, plan] : [plan, white]; both.push(...A.slice(0, 3)); for (let i = 0; i < 8; i++) for (const x of [B[i], A[i + 3]]) if (x) both.push(x);
+  for (const [soft, top, part, bias, psm, inv] of both) {
+    const flat = sc['f' + soft] ||= flatten(sc.cv, sc.quad, 1000, soft), cv = bias ? letters(flat, .1, top, .74, part, { bias, inv }) : strip(flat, .1, top, .74, part, 1100, inv), k = bias ? 1 / flat.height : part / cv.height;
     await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '' });
     const { data } = await w.recognize(cv, {}, { blocks: true, text: false });
     if (sc.job !== job) return best;
@@ -278,8 +286,10 @@ function codes(C, t) {
 async function readNumbers(sc, C, want) {
   const w = await reader(), out = [], ALL = '', NUM = '0123456789/';
   /* bottom left on newer cards, bottom right on older ones. Only codes that exist count */
-  for (const [x, bias, psm, chars, soft, wd = .37, W = 1500, y = .925] of [[.03, 0, '6', ALL, 0], [.6, 0, '6', NUM, 0], [.6, 28, '11', NUM, 0], [.03, 16, '6', ALL, 0], [.6, 28, '6', NUM, 0], [.03, 0, '6', NUM, 700], [.6, 0, '6', NUM, 700], [.03, 28, '11', NUM, 0], [.03, 28, '6', NUM, 0], [.03, 34, '6', NUM, 0, .37, 2000, .935], [.1, 40, '6', NUM, 0, .12]]) {
-    const flat = sc['n' + soft + W] ||= flatten(sc.cv, sc.quad, W, soft), cv = bias ? letters(flat, x, y, wd, .066, { bias, lo: .006, hi: .026, scale: 1.6 }) : strip(flat, x, y, wd, .066, 1400, 0);
+  const ways = [[.03, 0, '6', ALL, 0], [.6, 0, '6', NUM, 0], [.6, 28, '11', NUM, 0], [.03, 16, '6', ALL, 0], [.6, 28, '6', NUM, 0], [.03, 0, '6', NUM, 700], [.6, 0, '6', NUM, 700], [.03, 28, '11', NUM, 0], [.03, 28, '6', NUM, 0], [.03, 34, '6', NUM, 0, .37, 2000, .935], [.1, 40, '6', NUM, 0, .12]], white = [[.03, 0, '6', ALL, 0, 1], [.03, 22, '6', ALL, 0, 1], [.6, 22, '6', NUM, 0, 1], [.03, 34, '6', NUM, 0, 1], [.03, 28, '11', NUM, 0, 1], [.6, 34, '11', NUM, 0, 1]].map(([x, b, p, c, s]) => [x, b, p, c, s, .37, 1500, .925, 1]);
+  const dark = isDark(shot, .05, .93, .4, .045);
+  for (const [x, bias, psm, chars, soft, wd = .37, W = 1500, y = .925, inv = 0] of dark ? [...white, ...ways] : [...ways.slice(0, 7), ...white.slice(0, 4), ...ways.slice(7)]) {
+    const flat = sc['n' + soft + W] ||= flatten(sc.cv, sc.quad, W, soft), cv = bias ? letters(flat, x, y, wd, .066, { bias, lo: .006, hi: .026, scale: 1.6, inv }) : strip(flat, x, y, wd, .066, 1400, inv);
     await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: chars });
     const t = (await w.recognize(cv)).data.text.toUpperCase(); if (sc.job !== job) return out;
     for (const c of codes(C, t)) if (!out.includes(c)) out.push(c);
@@ -299,28 +309,68 @@ async function openCam() {
   await startCam();
 }
 async function startCam() {
-  $('ct').textContent = 'Fit the card in the frame';
+  $('ct').textContent = FIT; lastTip = ''; clearInterval(eyeT); eyeT = setInterval(look, 450);
   if (stream?.active) { $('vid').play().catch(() => {}); return; }
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (!camOn) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; $('vid').srcObject = s; await $('vid').play();
+    stream = s; $('vid').srcObject = s; await $('vid').play(); let cap = lens().getCapabilities?.(); if (cap && !cap.torch) { await new Promise(r => setTimeout(r, 350)); cap = lens()?.getCapabilities?.(); } if (stream !== s) return;
+    canLit = !!cap?.torch; if (lit && !(canLit && await setLit(true))) lit = false; drawLit();
   } catch { $('ct').textContent = 'No camera access. Tap the round button to take a photo instead.'; }
 }
-function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('vid').srcObject = null; }
-function closeCam() { camOn = false; stopCam(); $('cam').hidden = true; document.body.style.overflow = ''; draw(); trade.back(); }
+function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('vid').srcObject = null; clearInterval(eyeT); $('lit').hidden = true; }
+function closeCam() { camOn = false; lit = false; stopCam(); $('cam').hidden = true; document.body.style.overflow = ''; draw(); trade.back(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopCam(); else if (camOn && $('sheet').hidden) startCam(); });
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function snap() {
-  const v = $('vid');
+/* the phone's light. Safari has it since iOS 17.5 but reports its state wrongly, so the app keeps track itself */
+let lit = false, canLit = false, busy = false, eyeT = 0, seenN = 0, lastTip = '';
+const lens = () => stream?.getVideoTracks()[0];
+function drawLit() { const b = $('lit'); b.hidden = !stream; b.setAttribute('aria-pressed', lit); b.lastElementChild.textContent = !canLit ? 'Flash' : lit ? 'Light on' : 'Light'; }
+async function setLit(on) { try { await lens().applyConstraints({ advanced: [{ torch: on }] }); return true; } catch { return false; } }
+async function tapLit() {
+  if (!stream || busy) return;
+  /* no light in here: the iPhone's own camera has a flash */
+  if (!canLit) { $('file').setAttribute('capture', 'environment'); $('file').click(); return; }
+  const on = !lit; if (await setLit(on)) lit = on; else canLit = lit = false; lastTip = ''; drawLit(); look();
+}
+/* where the frame is, in the pixels of the video */
+function spotOf(v) { const f = $('fr').getBoundingClientRect(), b = v.getBoundingClientRect(), k = Math.max(b.width / v.videoWidth, b.height / v.videoHeight), ox = (v.videoWidth - b.width / k) / 2, oy = (v.videoHeight - b.height / k) / 2; return { x: ox + (f.left - b.left) / k, y: oy + (f.top - b.top) / k, w: f.width / k, h: f.height / k }; }
+/* a small look at the picture: how bright are the brightest parts, and is there a white shiny spot? */
+const eyeCv = canvas(130, 182);
+function light(src, a) {
+  const g = eyeCv.getContext('2d', { willReadFrequently: true }); g.drawImage(src, a.x, a.y, a.w, a.h, 0, 0, 130, 182); const d = g.getImageData(0, 0, 130, 182).data, L = []; let hot = 0;
+  for (let i = 0; i < d.length; i += 4) { L.push(d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11); if (Math.min(d[i], d[i + 1], d[i + 2]) > 249) hot++; } L.sort((p, q) => p - q);
+  return { top: L[L.length * .99 | 0], mid: L[L.length >> 1], hot: hot / L.length };
+}
+const FIT = 'Fit the card in the frame';
+function look() {
+  const v = $('vid'); if (!stream?.active || !v.videoWidth || !$('sheet').hidden || busy || v.paused) return;
+  const e = light(v, spotOf(v)), tip = e.top < 92 ? (lit ? 'Still dark. Go closer to a lamp.' : canLit ? 'Too dark. Tap Light.' : 'Too dark. Tap Flash.') : e.hot > .012 && e.hot < .3 && e.mid < 190 ? 'Shiny spot. Tilt the card a little.' : FIT;
+  /* only after it was seen twice, so the text does not flicker */
+  if (tip === lastTip) seenN++; else { lastTip = tip; seenN = 1; }
+  if (seenN >= 2) { if ($('ct').textContent !== tip) $('ct').textContent = tip; $('lit').classList.toggle('ask', !lit && e.top < 92); }
+}
+/* how crisp a picture is, minus shiny spots */
+function crisp(c) {
+  const w = 300, h = Math.round(c.height * w / c.width), t = canvas(w, h), g = t.getContext('2d', { willReadFrequently: true }), W = Math.min(c.width, 900), H = W * h / w; let s = 0, n = 0, hot = 0;
+  g.drawImage(c, (c.width - W) / 2, c.height * .08, W, H, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
+  for (let y = 1; y < h - 1; y += 2) for (let x = 1; x < w - 1; x += 2) { const i = (y * w + x) * 4 + 1, q = 4 * d[i] - d[i - 4] - d[i + 4] - d[i - w * 4] - d[i + w * 4]; s += q * q; n++; if (Math.min(d[i - 1], d[i], d[i + 1]) > 249) hot++; }
+  return s / n * (1 - Math.min(.8, hot / n * 4));
+}
+async function snap() {
+  const v = $('vid'); if (busy) return;
   if (!stream?.active || !v.videoWidth) { $('file').setAttribute('capture', 'environment'); $('file').click(); return; }
-  const f = $('fr').getBoundingClientRect(), b = v.getBoundingClientRect(), k = Math.max(b.width / v.videoWidth, b.height / v.videoHeight);
-  const ox = (v.videoWidth - b.width / k) / 2, oy = (v.videoHeight - b.height / k) / 2;
-  const w = f.width / k, h = f.height / k, x = ox + (f.left - b.left) / k, y = oy + (f.top - b.top) / k, m = w * .1;
-  const X = Math.max(0, x - m), Y = Math.max(0, y - m), W = Math.min(v.videoWidth, x + w + m) - X, H = Math.min(v.videoHeight, y + h + m) - Y, q = Math.min(1, 1900 / W), c = canvas(Math.round(W * q), Math.round(H * q));
-  c.getContext('2d').drawImage(v, X, Y, W, H, 0, 0, c.width, c.height);
-  v.pause(); found({ cv: c, box: { x: (x - X) * q, y: (y - Y) * q, w: w * q, h: h * q } });
+  busy = true;
+  try {
+    const { x, y, w, h } = spotOf(v), m = w * .1, X = Math.max(0, x - m), Y = Math.max(0, y - m), W = Math.min(v.videoWidth, x + w + m) - X, H = Math.min(v.videoHeight, y + h + m) - Y, q = Math.min(1, 1900 / W); let best = null, s = -1;
+    /* four pictures in a third of a second, the sharpest one wins */
+    for (let i = 0; i < 4; i++) {
+      if (i) await new Promise(r => setTimeout(r, 85)); if (!stream?.active || !camOn) break;
+      const c = canvas(Math.round(W * q), Math.round(H * q)); c.getContext('2d').drawImage(v, X, Y, W, H, 0, 0, c.width, c.height); const z = crisp(c); if (z > s) { s = z; if (best) best.width = 0; best = c; } else c.width = 0;
+    }
+    if (!best || !camOn) return; v.pause(); found({ cv: best, box: { x: (x - X) * q, y: (y - Y) * q, w: w * q, h: h * q } });
+  } finally { busy = false; }
 }
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -380,12 +430,13 @@ $('slip').addEventListener('click', e => { if (e.target.closest('.more')) return
 let scan = null;
 async function found(sc, kept) {
   const me = sc.job = ++job; relink = null; scan = sc;
-  if (!kept) { const f = findCard(sc.cv, sc.box); sc.quad = f.quad; sc.sure = f.sure; } shot = polish(flatten(sc.cv, sc.quad, 900));
+  if (!kept) { const f = findCard(sc.cv, sc.box); sc.quad = f.quad; sc.sure = f.sure; } const plainShot = flatten(sc.cv, sc.quad, 900); sc.dim = light(plainShot, { x: 0, y: 0, w: plainShot.width, h: plainShot.height }).top; shot = polish(plainShot);
+  const eye = light(shot, { x: 0, y: 0, w: shot.width, h: shot.height }), spotShot = eye.hot > .012 && eye.hot < .3, dimShot = sc.dim < 66;
   const b = await toBlob(shot, 240, .8); if (me !== job) return;
   if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = URL.createObjectURL(b); slip('Reading the card', 'This takes a few seconds.');
   let C;
   try { C = await catalog(); } catch { if (me === job) tell('No connection', 'The card list could not be loaded. Try again when you are online.'); return; }
-  const lost = () => { if (me === job) tell('Which card is it?', 'Not sure from this photo. Hold the whole card in the frame, or search below.'); };
+  const lost = () => { if (me === job) tell('Which card is it?', dimShot ? 'The photo is too dark. Turn on the light and try again, or search below.' : spotShot ? 'A shiny spot hides part of the card. Tilt it a little and try again, or search below.' : 'Not sure from this photo. Hold the whole card in the frame, or search below.'); };
   let names, nums, L; const ids = new Set();
   try {
     names = await readNames(sc, C); if (me !== job) return;
@@ -646,7 +697,7 @@ function toast(t, label, fn) {
   b.onclick = () => { clearTimeout(tt); e.hidden = true; fn(); }; e.hidden = false; tt = setTimeout(() => { e.hidden = true; }, ms);
 }
 
-$('shut').onclick = openCam; $('cx').onclick = closeCam; $('snap').onclick = snap;
+$('shut').onclick = openCam; $('cx').onclick = closeCam; $('snap').onclick = snap; $('lit').onclick = tapLit;
 $('cl').onclick = () => { $('file').removeAttribute('capture'); $('file').click(); };
 $('cs').onclick = () => { job++; relink = null; shot = null; slip('Which card is it?', 'Search by name. Add the number if you can.'); $('sq').focus(); };
 

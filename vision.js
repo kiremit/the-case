@@ -21,9 +21,22 @@ function homo(q) {
 }
 const boxQuad = b => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
 const grow = (q, z, dx = 0, dy = 0) => { const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]); return q.map(p => [cx + (p[0] - cx) * z + dx * w, cy + (p[1] - cy) * z + dy * w]); };
-/* straight edges near each side of the frame, then the four that make the best card */
+/* dark card on a dark table: brighten the shadows a lot first, so that the thin edge becomes visible */
+function lift(P) {
+  const { d } = P, H = new Uint32Array(256); let n = 0; for (let i = 0; i < d.length; i += 4) { H[Math.max(d[i], d[i + 1], d[i + 2])]++; n++; }
+  let lo = 0, a = 0; while (lo < 200 && (a += H[lo]) < n * .004) lo++; const L = new Float32Array(256), o = Math.max(0, lo - 2); for (let i = 0; i < 256; i++) L[i] = 255 * Math.log(1 + Math.max(0, i - o) / 9) / Math.log(1 + (255 - o) / 9);
+  const D = new Float32Array(d.length); for (let i = 0; i < d.length; i++) D[i] = i % 4 === 3 ? 255 : L[d[i]]; return { ...P, d: D };
+}
 function findCard(cv, box) {
-  const P = pixels(cv, 300), { w, h, k } = P, B = blur(P, 2), gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  const a = findIn(cv, box, false); if (a.sure > .8) return a;
+  /* bright cards have clear edges already */
+  const P = pixels(cv, 120), L = []; for (let y = Math.round((box.y + box.h * .1) * P.k); y < (box.y + box.h * .9) * P.k; y++) for (let x = Math.round((box.x + box.w * .1) * P.k); x < (box.x + box.w * .9) * P.k; x++) { const i = (y * P.w + x) * 4; if (i >= 0 && i < P.d.length) L.push(Math.max(P.d[i], P.d[i + 1], P.d[i + 2])); }
+  L.sort((p, q) => p - q); if (L[L.length >> 1] > 125) return a;
+  const b = findIn(cv, box, true); return b.sure > a.sure + .04 ? b : a;
+}
+/* straight edges near each side of the frame, then the four that make the best card */
+function findIn(cv, box, dark) {
+  const P0 = pixels(cv, 300), P = dark ? lift(P0) : P0, { w, h, k } = P, B = blur(P, 2), gx = new Float32Array(w * h), gy = new Float32Array(w * h);
   for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
     const i = y * w + x; let a = 0, b = 0;
     for (let c = 0; c < 3; c++) { a = Math.max(a, Math.abs(B[(i + 2) * 3 + c] - B[(i - 2) * 3 + c])); b = Math.max(b, Math.abs(B[(i + 2 * w) * 3 + c] - B[(i - 2 * w) * 3 + c])); }
@@ -121,8 +134,8 @@ function flatten(cv, quad, w, soft = 0) {
 function polish(cv) {
   const g = cv.getContext('2d', { willReadFrequently: true }), I = g.getImageData(0, 0, cv.width, cv.height), d = I.data, H = new Uint32Array(256); let n = 0;
   for (let i = 0; i < d.length; i += 16) { H[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++; n++; }
-  let lo = 0, hi = 255, a = 0; while (lo < 90 && (a += H[lo]) < n * .01) lo++; a = 0; while (hi > 130 && (a += H[hi]) < n * .01) hi--;
-  const z = Math.min(1.45, 248 / (hi - lo * .8)), b = lo * .8, L = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) L[i] = (i - b) * z;
+  let lo = 0, hi = 255, a = 0; while (lo < 90 && (a += H[lo]) < n * .01) lo++; a = 0; while (hi > 95 && (a += H[hi]) < n * .01) hi--;
+  const z = Math.min(1.45 + Math.max(0, 170 - hi) / 75 * .75, 248 / (hi - lo * .8)), b = lo * .8, L = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) L[i] = (i - b) * z;
   for (let i = 0; i < d.length; i += 4) { d[i] = L[d[i]]; d[i + 1] = L[d[i + 1]]; d[i + 2] = L[d[i + 2]]; } g.putImageData(I, 0, 0); return cv;
 }
 
