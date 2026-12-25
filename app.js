@@ -736,5 +736,5 @@ document.addEventListener('error', e => { const i = e.target; if (i.tagName !== 
   try { cards = await loadCards(); } catch { toast('Saved cards could not be opened. Close the app and try again.'); }
   /* the other scripts have to be in before the first drawing */
   if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  draw(); pal.start(); firstTime(); keep.start().catch(() => {}).then(() => { if (navigator.onLine) refresh(); });
+  Hats.check(); draw(); pal.start(); firstTime(); keep.start().catch(() => {}).then(() => { if (navigator.onLine) refresh(); });
 })();

@@ -42,7 +42,7 @@ const Beast = (() => {
     const R = (P, c) => put(poly(F, P), c, { shade: 1, dark: 'R' }), q = s === 1 ? 1.5 : 0; R([[17, 14 + q], [11, 11 - sy + q], [5.5, 12.4 + sy + q], [6.4, 15 + sy + q], [11.4, 14 - sy + q], [17.4, 17 + q]], 'r'); if (s > 1) R([[16.6, 14.4], [12.4, 15 + sy], [8.4, 18.6 - sy], [10.2, 20.4 - sy], [13.6, 17.6 + sy], [17.6, 17.4]], 'r');
     R([[15.8, 12.8 + q], [19, 15.2 + q], [24.4, 14.6 + q], [24.8, 17.6 + q], [19, 18.8 + q], [15.4, 16.4 + q]], 'r');
     if (s === 4) for (const [x, y] of [[9, 21], [11, 18.6], [14, 17.4], [18, 20]]) { const [p, r] = F([x, y]); const X = Math.floor(p), Y = Math.floor(r); if (N[Y]?.[X]) { N[Y][X] = 'g'; if (N[Y][X + 1]) N[Y][X + 1] = 'g'; } }
-    const [mx, my] = J([32, 12.6]), out = { N, W, H, mx, my, hx: J([24, 4])[0], hy: J([24, 4])[1] }; if (memo.size > 700) memo.clear(); memo.set(key, out); return out;
+    const [mx, my] = J([32, 12.6]), out = { N, W, H, mx, my, hx: J([24, 4])[0], hy: J([24, 4.4])[1], hu: k * hs * .98 }; if (memo.size > 700) memo.clear(); memo.set(key, out); return out;
   }
   const EGG = ['.....kkkk.....', '...kkllbbkk...', '..kllbbgbbbk..', '..klbbbgGbbk..', '.klbgbbbbbbdk.', '.kbbgGbbbgbdk.', 'kkrrrrrrrrrrkk', 'krryyrryyrryrk', '.kRRRRRRRRRRk.', '.kbbbrrkbbgdk.', '.kbgbrRkbbGdk.', '.kbbgRkbbbddk.', '..kbbkbbbddk..', '...kkddddkk...', '.....kkkk.....'];
   return { sculpt, EGG };

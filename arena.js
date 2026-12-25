@@ -9,6 +9,6 @@ R2.learn = (k, v) => { const o = mem.get('skill', {}) || {}; o[k] = +(R2.skill(k
 /* he left the app in the middle of a run: it waits until he is ready again */
 R2.paused = false;
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || R2.paused) return; const L = [['run', () => game.s], ['sk', () => sky.s], ['ru', () => rush.s]].find(([id, s]) => !$(id).hidden && s()?.st === 'run'); if (!L) return;
+  if (!document.hidden || R2.paused) return; const L = [['run', () => game.s], ['sk', () => sky.s], ['ru', () => rush.s], ['zn', () => zen.s]].find(([id, s]) => !$(id).hidden && s()?.st === 'run'); if (!L) return;
   R2.paused = true; const n = document.createElement('div'); n.className = 'gw pz'; n.innerHTML = '<h2>Paused</h2><button class="btn or">Go on</button>'; for (const e of ['pointerdown', 'pointerup', 'touchstart']) n.addEventListener(e, x => x.stopPropagation()); n.querySelector('button').onclick = () => { n.innerHTML = '<h2>Ready?</h2>'; setTimeout(() => { n.remove(); R2.paused = false; }, 700); }; $(L[0]).append(n);
 });

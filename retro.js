@@ -160,29 +160,38 @@ const scene = (() => {
 })();
 
 /* ---------- the Christmas message ---------- */
-function greet() {
-  fun.flag('shake'); const el = $('xm'), cv = el.querySelector('canvas'), g = cv.getContext('2d'); el.hidden = false; el.classList.remove('out'); document.body.style.overflow = 'hidden';
-  const Z = 4, W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), floor = Math.round(H * .87), still = calm.matches; let f = 0, last = 0, on = true;
-  const fl = Array.from({ length: Math.min(260, W * 1.6 | 0) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, v: .35 + Math.random() * 1.1, p: Math.random() * 6, s: i % 5 ? 1 : 2 }));
-  const big = canvas(40, 46), bot = canvas(17, 30);
+/* found = he shook the tree himself. Otherwise it comes once after the Christmas update */
+function greet(found = true, then = null) {
+  if (found) fun.flag('shake'); const el = $('xm'), cv = el.querySelector('canvas'), g = cv.getContext('2d'); el.hidden = false; el.classList.remove('out'); document.body.style.overflow = 'hidden';
+  const Z = 3, W = cv.width = Math.ceil(innerWidth / Z), H = cv.height = Math.ceil(el.clientHeight / Z), floor = ($('xmok').hidden = false, Math.round($('xmok').offsetTop / Z) - 22), still = calm.matches; let f = 0, last = 0, on = true, rung = false;
+  /* fireworks: quiet ones by themselves, and one wherever he taps */
+  const FW = [['#ffe27a', '#fff6c2'], ['#ff5d6c', '#ffc2c8'], ['#7ff0dd', '#d6fff6'], ['#b89aff', '#e6dbff'], ['#ff9a3d', '#ffe0b0'], ['#6fd66b', '#d3ffd0']], up = [], sp = []; let col = 0;
+  const rocket = (x, y) => { if (!still) up.push({ x, y: floor - 10, to: y, c: FW[col++ % FW.length] }); }, pop = r => { const n = 34, k = 1.5 + Math.random() * .9; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + Math.random() * .1, v = k * (i % 3 ? 1 : .55); sp.push({ x: r.x, y: r.to, a: Math.cos(a) * v, b: Math.sin(a) * v, l: 16 + Math.random() * 12, c: r.c[i % 3 ? 0 : 1] }); } if (rung) beep([[240, 0, .06], [130, .03, .16]], .1, 'triangle', .035); };
+  const fl = Array.from({ length: Math.min(300, W * 1.5 | 0) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, v: .35 + Math.random() * 1.1, p: Math.random() * 6, s: i % 5 ? 1 : 2 }));
+  const big = canvas(40, 46), bot = canvas(17, 30), at = [[-47, 4], [47, 4], [18, 8]], crew = ['dave', 'chonk', 'ace'].map((k, i) => { /* painted once, each as itself and with a hat */ const was = mem.get('who', 'dave'), c = canvas(76, 76), q = c.getContext('2d'), dir = i ? -1 : 1, z = i === 2 ? .8 : .86; try { mem.set('who', k); const s = Math.max(2, pal.now()), o = pal.shape(s, {}, z), X = Math.round(38 - o.W / 2); pal.paint(q, X, 74, s, dir, { z, bare: true, eye: 'happy' }); Hats.draw(q, X + (dir > 0 ? o.hx : o.W - o.hx), 74 - o.H + o.hy, o.hu, dir, false, 'santa'); } finally { mem.set('who', was); } return { c, x: at[i][0], y: at[i][1] }; });
   const paint = () => {
     const S = ['#0d1238', '#141a4c', '#1c2461', '#273277', '#35448f'], bh = Math.ceil(floor / S.length); S.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * bh, W, bh + 1); g.fillStyle = S[Math.max(0, i - 1)]; if (i) for (let x = 0; x < W; x += 2) { g.fillRect(x, i * bh, 1, 1); g.fillRect(x + 1, i * bh + 1, 1, 1); } });
     for (let i = 0; i < 30; i++) if ((f + i * 7) % 40 > 6) { g.fillStyle = i % 4 ? '#aebcff' : '#fff'; g.fillRect((i * 37 + 9) % W, (i * 53 + 5) % Math.round(floor * .7), 1, 1); }
     for (let x = 0; x < W; x++) { const h = Math.round(12 + Math.sin(x * .07 + 2) * 6 + Math.sin(x * .17) * 2); g.fillStyle = '#5a6fbd'; g.fillRect(x, floor - h, 1, h); g.fillStyle = '#dfe9ff'; g.fillRect(x, floor - h, 1, 2); }
     for (let x = 0; x < W; x++) { const h = Math.round(Math.sin(x * .09) * 2); g.fillStyle = '#fff'; g.fillRect(x, floor + h, 1, H); g.fillStyle = '#c6d9fb'; g.fillRect(x, floor + h + 9, 1, 2); }
-    const q = big.getContext('2d'); q.clearRect(0, 0, 40, 46); drawFir(q, 20, 45, 0, f); g.imageSmoothingEnabled = false; const cx = Math.round(W * .58); g.drawImage(big, cx - 40, floor - 88, 80, 92);
-    drawGift(g, cx - 32, floor + 7, 0); drawGift(g, cx + 18, floor + 8, 1); drawGift(g, cx + 6, floor + 11, 3); drawGift(g, cx - 17, floor + 12, 2); drawGift(g, cx + 29, floor + 12, 4);
-    const b = bot.getContext('2d'); b.clearRect(0, 0, 17, 30); drawVin(b, 1, 29, 1, { blink: f % 34 < 2, hat: true, happy: true }); g.drawImage(bot, Math.max(1, cx - 70), floor - 48 - (still ? 0 : Math.round(Math.abs(Math.sin(f * .22)) * 5)), 34, 60);
+    for (const r of up) { r.y -= 6; g.fillStyle = '#fff6c2'; g.fillRect(Math.round(r.x), Math.round(r.y), 1, 4); if (r.y <= r.to) { r.end = 1; pop(r); } } for (let i = up.length; i--;) if (up[i].end) up.splice(i, 1);
+    for (const p of sp) { p.x += p.a; p.y += p.b; p.a *= .94; p.b = p.b * .94 + .05; p.l--; g.globalAlpha = Math.min(1, p.l / 9); g.fillStyle = p.c; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); } g.globalAlpha = 1; for (let i = sp.length; i--;) if (sp[i].l <= 0) sp.splice(i, 1); if (f > 14 && f % 13 === 0) rocket(8 + Math.random() * (W - 16), H * (.06 + Math.random() * .42));
+    const q = big.getContext('2d'); q.clearRect(0, 0, 40, 46); drawFir(q, 20, 45, 0, f); g.imageSmoothingEnabled = false; const cx = W >> 1; { const k = H < 215 ? 1.5 : 2.5; g.drawImage(big, Math.round(cx - 20 * k), Math.round(floor - 45 * k), 40 * k, 46 * k); }
+    
+    const jump = d => still ? 0 : Math.round(Math.abs(Math.sin(f * .2 + d)) * 5), b = bot.getContext('2d'); b.clearRect(0, 0, 17, 30); drawVin(b, 1, 29, 1, { blink: f % 34 < 2, hat: true, happy: true }); g.drawImage(bot, cx - 33, floor - 54 - jump(0), 34, 60);
+    /* the whole gang, everybody with a hat */
+    crew.forEach((c, i) => { g.fillStyle = '#c6d9fb'; g.fillRect(cx + c.x - 12, floor + c.y, 24, 1); g.drawImage(c.c, cx + c.x - 38, floor + c.y - 74 - jump(i * 1.3 + 1)); });
+    for (const [x, y, k] of [[-58, 16, 3], [-36, 18, 2], [-6, 17, 1], [24, 18, 4], [46, 16, 0]]) drawGift(g, cx + x, floor + y, k);
     g.fillStyle = '#fff'; for (const k of fl) { if (!still) { k.y += k.v; k.x += Math.sin(f * .07 + k.p) * .4; if (k.y > H) { k.y = -2; k.x = Math.random() * W; } } g.fillRect(Math.round(k.x), Math.round(k.y), k.s, k.s); }
   };
   (function loop(t) { if (!on) return; requestAnimationFrame(loop); if (t - last < 60) return; last = t; if (still && f) return; f++; paint(); })(performance.now());
   const h = el.querySelector('h2'), p = el.querySelector('p'), txt = 'Merry Christmas, Vinny!'; h.setAttribute('aria-label', txt); p.style.opacity = 0;
-  h.innerHTML = txt.split(' ').map(w => `<span>${[...w].map(c => `<i>${c}</i>`).join('')}</span>`).join(' ');
-  const L = [...h.querySelectorAll('i')]; L.forEach((c, i) => { c.style.animationDelay = still ? '0s' : 300 + i * 75 + 'ms'; });
-  const done = setTimeout(() => { p.style.opacity = 1; }, still ? 0 : 500 + L.length * 75);
-  /* a short bell tune written for this */
-  beep([[784, 0], [988, .22], [1175, .44], [1047, .66], [880, .88], [988, 1.1], [784, 1.32], [659, 1.54], [784, 1.76], [1175, 1.98], [1568, 2.2, .9], [392, 0, .5], [440, .88, .5], [330, 1.54, .4], [392, 2.2, .9]], .34, 'triangle', .06);
-  const t0 = performance.now(); el.onclick = () => { if (performance.now() - t0 < 1200) return; on = false; clearTimeout(done); el.onclick = null; el.hidden = true; document.body.style.overflow = ''; };
+  h.innerHTML = txt.split(' ').map(w => `<span aria-hidden="true">${[...w].map(c => `<i>${c}</i>`).join('')}</span>`).join(' ');
+  const L = [...h.querySelectorAll('i')], ok = $('xmok'); L.forEach((c, i) => { c.style.animationDelay = still ? '0s' : 300 + i * 75 + 'ms'; }); ok.hidden = true;
+  const done = setTimeout(() => { p.style.opacity = 1; }, still ? 0 : 500 + L.length * 75), done2 = setTimeout(() => { ok.hidden = false; }, still ? 0 : 1500 + L.length * 75);
+  /* a short bell tune written for this. The phone allows sound only after a touch, so after an update it plays with the first tap */
+  const ring = () => { rung = true; beep([[784, 0], [988, .22], [1175, .44], [1047, .66], [880, .88], [988, 1.1], [784, 1.32], [659, 1.54], [784, 1.76], [1175, 1.98], [1568, 2.2, .9], [392, 0, .5], [440, .88, .5], [330, 1.54, .4], [392, 2.2, .9]], .34, 'triangle', .06); }; if (found) ring();
+  el.onclick = e => { if (!rung) ring(); if (e.target !== ok) { const r = cv.getBoundingClientRect(); rocket((e.clientX - r.left) / r.width * W, Math.min(floor * .8, (e.clientY - r.top) / r.height * H)); return; } on = false; clearTimeout(done); clearTimeout(done2); el.onclick = null; el.hidden = true; document.body.style.overflow = ''; then?.(); };
 }
 
 /* ---------- small chip sounds, made on the spot ---------- */
@@ -256,3 +265,8 @@ $('ttl').onclick = () => {
     try { localStorage.title = v; } catch {} setTitle(v); closeSlip(); beep(ARP); $('ttl').classList.remove('pop'); void $('ttl').offsetWidth; $('ttl').classList.add('pop');
   };
 };
+/* the big Christmas message comes once, as soon as nothing else is open. In January it is too late for it */
+function xmasOnce(then) {
+  if (!SEASON || mem.get('xmas26', 0)) { then?.(); return; }
+  const go = () => { if (['pop', 'gift', 'xm', 'cam', 'sheet', 'inst', 'view', 'desk'].some(i => !$(i).hidden)) { setTimeout(go, 700); return; } mem.set('xmas26', 1); greet(false, then); }; setTimeout(go, 500);
+}

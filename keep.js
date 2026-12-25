@@ -1,6 +1,6 @@
 'use strict';
 /* updates without losing anything: a bar when a new version is ready, safety copies, and a reminder to back up */
-const APP = 25, NEWS = 'Fights are easier to control now, with big buttons for your thumb.';
+const APP = 27, NEWS = 'Two new games, and hats to win!';
 const keep = (() => {
   let reg = null, asked = 0; const bar = $('upd'), DAYS = 30;
   /* safety copies: all facts about the cards, in a database of their own. Photos stay where they are */
@@ -31,7 +31,7 @@ const keep = (() => {
   }
   async function start() {
     const v = +localStorage.ver || 0, S = await all(); if (cards.length && (v !== APP || !S.length || Date.now() - S[0].at > 7 * DAY)) await snap(v !== APP ? 'After update' : 'Weekly');
-    if (v !== APP) { const first = !v && !cards.length; try { localStorage.ver = APP; } catch {} if (!first) setTimeout(() => { if ($('toast').hidden) toast(NEWS); }, 1500); } show();
+    if (v !== APP) { const first = !v && !cards.length; try { localStorage.ver = APP; } catch {} if (!first) xmasOnce(() => setTimeout(() => { if ($('toast').hidden) toast(NEWS); }, 1000)); } show();
     if (!('serviceWorker' in navigator)) return; const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) { asked = 0; location.reload(); } });
     try { reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); } catch { return; } const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'installed' || w.state === 'activated') show(); }); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing)); show();
     let t = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - t > 6e4) { t = Date.now(); reg.update().catch(() => {}); } });
